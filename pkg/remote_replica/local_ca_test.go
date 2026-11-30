@@ -108,7 +108,7 @@ func TestIssueClientCertFromCA(t *testing.T) {
 			caPEM, caKeyPEM := makeCA(t, keyKind, time.Now().Add(10*365*24*time.Hour))
 			sans := []string{"replica.example.com", "replica-dr.example.com"}
 
-			certPEM, keyPEM, err := issueClientCertFromCA("repluser", sans, caPEM, caKeyPEM)
+			certPEM, keyPEM, err := issueClientCertFromCA("repluser", sans, 0, caPEM, caKeyPEM)
 			if err != nil {
 				t.Fatalf("issueClientCertFromCA: %v", err)
 			}
@@ -159,7 +159,7 @@ func TestIssueClientCertValidityClampedToCA(t *testing.T) {
 	caExpiry := time.Now().Add(30 * 24 * time.Hour) // CA dies before the 1y default
 	caPEM, caKeyPEM := makeCA(t, "rsa-pkcs1", caExpiry)
 
-	certPEM, _, err := issueClientCertFromCA("repluser", nil, caPEM, caKeyPEM)
+	certPEM, _, err := issueClientCertFromCA("repluser", nil, 0, caPEM, caKeyPEM)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +173,7 @@ func TestIssueClientCertRejectsMismatchedKey(t *testing.T) {
 	caPEM, _ := makeCA(t, "rsa-pkcs1", time.Now().Add(24*time.Hour))
 	_, otherKeyPEM := makeCA(t, "rsa-pkcs1", time.Now().Add(24*time.Hour))
 
-	if _, _, err := issueClientCertFromCA("repluser", nil, caPEM, otherKeyPEM); err == nil {
+	if _, _, err := issueClientCertFromCA("repluser", nil, 0, caPEM, otherKeyPEM); err == nil {
 		t.Fatal("expected error for CA cert/key mismatch, got nil")
 	}
 }
@@ -181,17 +181,44 @@ func TestIssueClientCertRejectsMismatchedKey(t *testing.T) {
 func TestIssueClientCertRejectsNonCA(t *testing.T) {
 	// Build a leaf (IsCA=false) and try to use it as the CA.
 	caPEM, caKeyPEM := makeCA(t, "rsa-pkcs1", time.Now().Add(24*time.Hour))
-	leafPEM, leafKeyPEM, err := issueClientCertFromCA("leaf", nil, caPEM, caKeyPEM)
+	leafPEM, leafKeyPEM, err := issueClientCertFromCA("leaf", nil, 0, caPEM, caKeyPEM)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := issueClientCertFromCA("repluser", nil, leafPEM, leafKeyPEM); err == nil {
+	if _, _, err := issueClientCertFromCA("repluser", nil, 0, leafPEM, leafKeyPEM); err == nil {
 		t.Fatal("expected error when --ca-cert is not a CA, got nil")
 	}
 }
 
 func TestIssueClientCertRejectsGarbage(t *testing.T) {
-	if _, _, err := issueClientCertFromCA("u", nil, []byte("not pem"), []byte("not pem")); err == nil {
+	if _, _, err := issueClientCertFromCA("u", nil, 0, []byte("not pem"), []byte("not pem")); err == nil {
 		t.Fatal("expected error for garbage PEM, got nil")
+	}
+}
+
+func TestIssueClientCertExplicitValidity(t *testing.T) {
+	caPEM, caKeyPEM := makeCA(t, "rsa-pkcs1", time.Now().Add(20*365*24*time.Hour))
+
+	want := 10 * 365 * 24 * time.Hour
+	certPEM, _, err := issueClientCertFromCA("repluser", nil, want, caPEM, caKeyPEM)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert := parseCertPEM(t, certPEM)
+	if got := time.Until(cert.NotAfter); got < want-time.Hour || got > want+time.Hour {
+		t.Errorf("client cert validity = %v, want ~%v", got, want)
+	}
+}
+
+func TestIssueClientCertExplicitValidityStillClampedToCA(t *testing.T) {
+	caExpiry := time.Now().Add(90 * 24 * time.Hour)
+	caPEM, caKeyPEM := makeCA(t, "rsa-pkcs1", caExpiry)
+
+	certPEM, _, err := issueClientCertFromCA("repluser", nil, 10*365*24*time.Hour, caPEM, caKeyPEM)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cert := parseCertPEM(t, certPEM); cert.NotAfter.After(caExpiry.Add(time.Minute)) {
+		t.Errorf("client cert NotAfter %v outlives CA NotAfter %v", cert.NotAfter, caExpiry)
 	}
 }
