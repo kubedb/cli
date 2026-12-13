@@ -112,6 +112,14 @@ spec:
                   - web_stomp
                   type: string
                 type: array
+              disasterRecovery:
+                properties:
+                  maxLagMessages:
+                    format: int64
+                    type: integer
+                type: object
+              distributed:
+                type: boolean
               enableSSL:
                 type: boolean
               halted:
@@ -3999,6 +4007,52 @@ spec:
                   - type
                   type: object
                 type: array
+              disasterRecovery:
+                properties:
+                  activeDC:
+                    type: string
+                  dataCenters:
+                    items:
+                      properties:
+                        clusterName:
+                          type: string
+                        fenced:
+                          type: boolean
+                        healthy:
+                          type: boolean
+                        linkState:
+                          type: string
+                        message:
+                          type: string
+                        needsReseed:
+                          type: boolean
+                        nodesReady:
+                          format: int32
+                          type: integer
+                        observedAt:
+                          format: date-time
+                          type: string
+                        outboxMessages:
+                          format: int64
+                          type: integer
+                        role:
+                          type: string
+                        writable:
+                          type: boolean
+                      required:
+                      - clusterName
+                      type: object
+                    type: array
+                  lastTransitionTime:
+                    format: date-time
+                    type: string
+                  phase:
+                    type: string
+                  protected:
+                    type: boolean
+                  protectionMessage:
+                    type: string
+                type: object
               observedGeneration:
                 format: int64
                 type: integer

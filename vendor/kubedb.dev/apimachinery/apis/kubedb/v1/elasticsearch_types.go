@@ -64,6 +64,10 @@ type ElasticsearchSpec struct {
 	// +optional
 	Replicas *int32 `json:"replicas,omitempty"`
 
+	// Distributed if set true, manifestwork objects will be created instead of raw resources.
+	// +optional
+	Distributed bool `json:"distributed,omitempty"`
+
 	// Elasticsearch topology for node specification
 	// +optional
 	Topology *ElasticsearchClusterTopology `json:"topology,omitempty"`
@@ -395,6 +399,122 @@ type ElasticsearchStatus struct {
 	Conditions []kmapi.Condition `json:"conditions,omitempty"`
 	// +optional
 	AuthSecret *Age `json:"authSecret,omitempty"`
+	// DisasterRecovery reports the cross data center (DC-DR) state for a distributed Elasticsearch.
+	// +optional
+	DisasterRecovery *ElasticsearchDisasterRecoveryStatus `json:"disasterRecovery,omitempty"`
+}
+
+// ElasticsearchDRPhase is the cross data center DR phase of a distributed Elasticsearch.
+//
+// Deprecated: use DRPhase.
+type ElasticsearchDRPhase = DRPhase
+
+const (
+	ElasticsearchDRPhaseSteady      = DRPhaseSteady
+	ElasticsearchDRPhaseFailingOver = DRPhaseFailingOver
+	ElasticsearchDRPhaseFailingBack = DRPhaseFailingBack
+	ElasticsearchDRPhaseDegraded    = DRPhaseDegraded
+)
+
+// ElasticsearchDisasterRecoveryStatus reports the per data center DC-DR view of a distributed
+// Elasticsearch.
+//
+// Protected reports whether the active data center's protected indices currently have a complete,
+// freshly observed CCR copy in a standby data center: every leader user index has an active
+// follower and every follower shard has read from the leader recently.
+type ElasticsearchDisasterRecoveryStatus struct {
+	DisasterRecoveryCommonStatus `json:",inline"`
+
+	// DataCenters is the per data center view, one entry per Member DC.
+	// +optional
+	DataCenters []ElasticsearchDCStatus `json:"dataCenters,omitempty"`
+
+	// Promotion records the progress of the most recent follower promotion, so a promotion that is
+	// interrupted (operator restart, timeout) resumes from the last completed step instead of
+	// repeating irreversible calls.
+	// +optional
+	Promotion *ElasticsearchDRPromotion `json:"promotion,omitempty"`
+}
+
+// ElasticsearchDRPromotionPhase is the phase of a follower-index promotion.
+type ElasticsearchDRPromotionPhase string
+
+const (
+	// ElasticsearchDRPromotionBlocked means promotion is waiting on a safety gate, such as an
+	// unverified data-loss window that needs an explicit acceptance.
+	ElasticsearchDRPromotionBlocked ElasticsearchDRPromotionPhase = "Blocked"
+	// ElasticsearchDRPromotionInProgress means the follower indices are being converted.
+	ElasticsearchDRPromotionInProgress ElasticsearchDRPromotionPhase = "InProgress"
+	// ElasticsearchDRPromotionSucceeded means every follower index was converted and verified.
+	ElasticsearchDRPromotionSucceeded ElasticsearchDRPromotionPhase = "Succeeded"
+)
+
+// ElasticsearchDRPromotion is the durable journal of a follower-index promotion.
+type ElasticsearchDRPromotion struct {
+	// TargetDC is the data center whose follower indices are being promoted.
+	TargetDC string `json:"targetDC"`
+
+	// Phase is the promotion phase.
+	// +optional
+	Phase ElasticsearchDRPromotionPhase `json:"phase,omitempty"`
+
+	// PromotedIndices lists the indices already converted to writable leader indices.
+	// +optional
+	PromotedIndices []string `json:"promotedIndices,omitempty"`
+
+	// Message explains a Blocked phase or the last error.
+	// +optional
+	Message string `json:"message,omitempty"`
+
+	// StartedAt is when this promotion started.
+	// +optional
+	StartedAt *metav1.Time `json:"startedAt,omitempty"`
+}
+
+// ElasticsearchDCStatus is one data center's local view inside a distributed Elasticsearch.
+type ElasticsearchDCStatus struct {
+	// ClusterName is the data center, named by its OCM managed cluster (the same clusterName used in
+	// the PlacementPolicy distributionRule).
+	ClusterName string `json:"clusterName"`
+
+	// Role is Member or Arbiter.
+	// +optional
+	Role string `json:"role,omitempty"`
+
+	// Writable is true when this DC is the active write cluster (it holds the leader indices).
+	// +optional
+	Writable bool `json:"writable,omitempty"`
+
+	// NodesReady is the number of ready nodes in this DC's local Elasticsearch cluster.
+	// +optional
+	NodesReady *int32 `json:"nodesReady,omitempty"`
+
+	// FollowLagOps is this DC's cross-DC CCR follow lag behind the active DC, in operations (the
+	// leader_global_checkpoint minus follower_global_checkpoint gap from the CCR follow stats, taken
+	// as the max across this DC's follower indices).
+	// +optional
+	FollowLagOps *int64 `json:"followLagOps,omitempty"`
+
+	// Healthy reflects whether this DC's health Lease is fresh.
+	// +optional
+	Healthy bool `json:"healthy,omitempty"`
+
+	// WritableObservedAt is when Writable was last established by an actual write probe of this DC's
+	// cluster, as opposed to assumed from the Lease.
+	// +optional
+	WritableObservedAt *metav1.Time `json:"writableObservedAt,omitempty"`
+
+	// ClusterUUID is the Elasticsearch cluster UUID observed in this DC.
+	// +optional
+	ClusterUUID string `json:"clusterUUID,omitempty"`
+
+	// ObservedAt is when the hub last read this DC's cluster over REST.
+	// +optional
+	ObservedAt *metav1.Time `json:"observedAt,omitempty"`
+
+	// Message explains the observation, for example a follower read error.
+	// +optional
+	Message string `json:"message,omitempty"`
 }
 
 // +k8s:deepcopy-gen:interfaces=k8s.io/apimachinery/pkg/runtime.Object

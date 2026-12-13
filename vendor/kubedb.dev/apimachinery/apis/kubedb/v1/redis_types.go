@@ -145,6 +145,17 @@ type RedisSpec struct {
 	// +optional
 	// +kubebuilder:default={periodSeconds: 10, timeoutSeconds: 10, failureThreshold: 1}
 	HealthChecker kmapi.HealthCheckSpec `json:"healthChecker"`
+
+	// Archiver controls database backup using Archiver CR
+	// +optional
+	Archiver *Archiver `json:"archiver,omitempty"`
+
+	// Distributed, if set true, runs the database pods on the OCM managed (spoke) clusters
+	// listed in the PlacementPolicy referenced by spec.podTemplate.spec.podPlacementPolicy.
+	// The operator then ships the offshoot objects (RBAC, Secrets, ServiceExports) to those
+	// clusters as ManifestWorks instead of creating them directly.
+	// +optional
+	Distributed bool `json:"distributed,omitempty"`
 }
 
 // +kubebuilder:validation:Enum=server;client;metrics-exporter
@@ -232,6 +243,110 @@ type RedisStatus struct {
 	Conditions []kmapi.Condition `json:"conditions,omitempty"`
 	// +optional
 	AuthSecret *Age `json:"authSecret,omitempty"`
+	// DisasterRecovery reports the per data center state of a distributed Redis.
+	// +optional
+	DisasterRecovery *RedisDisasterRecoveryStatus `json:"disasterRecovery,omitempty"`
+}
+
+// RedisDRPhase is the cross data center DR phase of a distributed Redis. It uses the
+// Postgres DR phases plus Bootstrapping.
+// +kubebuilder:validation:Enum=Bootstrapping;Steady;FailingOver;FailingBack;Degraded
+type RedisDRPhase string
+
+const (
+	// RedisDRPhaseBootstrapping means at least one standby data center has not finished
+	// its first sync from the active data center yet.
+	RedisDRPhaseBootstrapping RedisDRPhase = "Bootstrapping"
+	// RedisDRPhaseSteady means the active data center is writable and every standby data
+	// center replicates from it.
+	RedisDRPhaseSteady RedisDRPhase = "Steady"
+	// RedisDRPhaseFailingOver means the active data center is moving to another data
+	// center, by a planned switchover or an unplanned failover.
+	RedisDRPhaseFailingOver RedisDRPhase = "FailingOver"
+	// RedisDRPhaseFailingBack means the active data center is moving back to the data
+	// center it failed over from.
+	RedisDRPhaseFailingBack RedisDRPhase = "FailingBack"
+	// RedisDRPhaseDegraded means the active data center is not writable, or a standby data
+	// center lost its link to it.
+	RedisDRPhaseDegraded RedisDRPhase = "Degraded"
+)
+
+// RedisDisasterRecoveryStatus is the per data center view of a distributed Redis. It
+// follows the shape of the Postgres DC-DR status.
+type RedisDisasterRecoveryStatus struct {
+	// ActiveDC is the data center that runs the writable master.
+	// +optional
+	ActiveDC string `json:"activeDC,omitempty"`
+
+	// Phase is the overall cross data center state.
+	// +optional
+	Phase RedisDRPhase `json:"phase,omitempty"`
+
+	// DataCenters is the per data center view, one entry per Member data center.
+	// +optional
+	DataCenters []RedisDCStatus `json:"dataCenters,omitempty"`
+
+	// LastTransitionTime is when ActiveDC last changed.
+	// +optional
+	LastTransitionTime *metav1.Time `json:"lastTransitionTime,omitempty"`
+
+	// Protected reports whether at least one standby data center replicates from the active
+	// data center with its link up, as of the last observation. nil means unknown, which
+	// must be treated as unprotected.
+	// +optional
+	Protected *bool `json:"protected,omitempty"`
+
+	// ProtectionMessage explains the current value of Protected.
+	// +optional
+	ProtectionMessage string `json:"protectionMessage,omitempty"`
+}
+
+// RedisDCStatus is the state of one data center of a distributed Redis.
+type RedisDCStatus struct {
+	// ClusterName is the data center, named by its OCM managed cluster.
+	ClusterName string `json:"clusterName"`
+
+	// Role is Active or Standby.
+	// +optional
+	Role string `json:"role,omitempty"`
+
+	// Master is the pod of this data center that the other pods of the data center
+	// replicate from: the writable master in the active data center, and the pod that
+	// replicates across data centers in a standby data center. In Cluster mode it is empty.
+	// +optional
+	Master string `json:"master,omitempty"`
+
+	// Writable is true when Master was observed to accept writes.
+	// +optional
+	Writable bool `json:"writable,omitempty"`
+
+	// WritableObservedAt is when Writable was last established by probing Master.
+	// +optional
+	WritableObservedAt *metav1.Time `json:"writableObservedAt,omitempty"`
+
+	// LinkStatus is the state of the cross data center replication link of a standby data
+	// center: up, down or syncing. It is empty for the active data center.
+	// +optional
+	LinkStatus string `json:"linkStatus,omitempty"`
+
+	// LagBytes is how far this data center is behind the active data center, as the
+	// difference of master_repl_offset.
+	// +optional
+	LagBytes *int64 `json:"lagBytes,omitempty"`
+
+	// LagObservedAt is when LagBytes was last successfully measured.
+	// +optional
+	LagObservedAt *metav1.Time `json:"lagObservedAt,omitempty"`
+
+	// NotReadyPods names the pods of this data center that do not answer or do not
+	// replicate from the pod they should.
+	// +optional
+	NotReadyPods []string `json:"notReadyPods,omitempty"`
+
+	// Healthy is true when every pod of this data center answers and replicates from the
+	// pod it should.
+	// +optional
+	Healthy bool `json:"healthy,omitempty"`
 }
 
 // +k8s:deepcopy-gen:interfaces=k8s.io/apimachinery/pkg/runtime.Object

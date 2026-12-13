@@ -63,8 +63,9 @@ type MilvusSpec struct {
 	// Meta contains configuration for etcd meta storage
 	MetaStorage *MetaStorageSpec `json:"metaStorage,omitempty"`
 
-	// ObjectStorage contains specification for druid to connect to the object storage
-	ObjectStorage *ObjectStorageSpec `json:"objectStorage"`
+	// ObjectStorage contains specification for druid to connect to the object storage.
+	// +optional
+	ObjectStorage *ObjectStorageSpec `json:"objectStorage,omitempty"`
 
 	// Milvus cluster topology
 	// +optional
@@ -154,6 +155,17 @@ type MilvusSpec struct {
 	// selects this database (double opt-in).
 	// +optional
 	Archiver *Archiver `json:"archiver,omitempty"`
+
+	// Distributed deploys this Milvus for cross data center disaster recovery (DC-DR): one complete
+	// Milvus per Member data center of the PlacementPolicy named by
+	// spec.podTemplate.spec.podPlacementPolicy, delivered to the spoke clusters with OCM ManifestWorks
+	// and linked by Milvus CDC.
+	// +optional
+	Distributed bool `json:"distributed,omitempty"`
+
+	// DisasterRecovery holds the DC-DR options.
+	// +optional
+	DisasterRecovery *MilvusDCDRSpec `json:"disasterRecovery,omitempty"`
 }
 
 // +k8s:deepcopy-gen=true
@@ -509,6 +521,11 @@ type MilvusStatus struct {
 	// Conditions applied to the database, such as approval or denial.
 	// +optional
 	Conditions []kmapi.Condition `json:"conditions,omitempty"`
+
+	// DisasterRecovery reports the cross data center (DC-DR) state of a Milvus with spec.distributed
+	// set.
+	// +optional
+	DisasterRecovery *MilvusDisasterRecoveryStatus `json:"disasterRecovery,omitempty"`
 }
 
 // +k8s:deepcopy-gen:interfaces=k8s.io/apimachinery/pkg/runtime.Object
@@ -526,6 +543,8 @@ const (
 	MilvusNodeRoleQueryNode     MilvusNodeRoleType = "querynode"
 	MilvusNodeRoleStreamingNode MilvusNodeRoleType = "streamingnode"
 	MilvusNodeRoleProxy         MilvusNodeRoleType = "proxy"
+	// MilvusNodeRoleCDC is the CDC component a DC-DR Milvus runs in every data center.
+	MilvusNodeRoleCDC MilvusNodeRoleType = "cdc"
 )
 
 // MilvusGPUDefaultResourceName is the extended resource requested when

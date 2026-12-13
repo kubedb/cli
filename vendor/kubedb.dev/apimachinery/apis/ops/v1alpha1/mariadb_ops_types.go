@@ -142,6 +142,17 @@ type MariaDBHorizontalScalingSpec struct {
 	Member *int32 `json:"member,omitempty"`
 	// specifies the weight of the current member/PodResources
 	MemberWeight int32 `json:"memberWeight,omitempty"`
+	// DataCenters sets the node count of individual data centers of a DC-DR MariaDB.
+	// +optional
+	DataCenters []MariaDBHorizontalScalingDC `json:"dataCenters,omitempty"`
+}
+
+// MariaDBHorizontalScalingDC is the node count of one data center of a DC-DR MariaDB.
+type MariaDBHorizontalScalingDC struct {
+	// ClusterName is the data center, a Member distributionRule of the PlacementPolicy.
+	ClusterName string `json:"clusterName"`
+	// Replicas is the node count of this data center.
+	Replicas int32 `json:"replicas"`
 }
 
 type MariaDBVerticalScalingSpec struct {

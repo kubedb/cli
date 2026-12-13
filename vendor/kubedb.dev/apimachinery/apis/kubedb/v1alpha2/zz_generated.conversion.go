@@ -209,11 +209,6 @@ func RegisterConversions(s *runtime.Scheme) error {
 	}); err != nil {
 		return err
 	}
-	if err := s.AddGeneratedConversionFunc((*v1.ElasticsearchStatus)(nil), (*ElasticsearchStatus)(nil), func(a, b interface{}, scope conversion.Scope) error {
-		return Convert_v1_ElasticsearchStatus_To_v1alpha2_ElasticsearchStatus(a.(*v1.ElasticsearchStatus), b.(*ElasticsearchStatus), scope)
-	}); err != nil {
-		return err
-	}
 	if err := s.AddGeneratedConversionFunc((*ElasticsearchUserSpec)(nil), (*v1.ElasticsearchUserSpec)(nil), func(a, b interface{}, scope conversion.Scope) error {
 		return Convert_v1alpha2_ElasticsearchUserSpec_To_v1_ElasticsearchUserSpec(a.(*ElasticsearchUserSpec), b.(*v1.ElasticsearchUserSpec), scope)
 	}); err != nil {
@@ -361,11 +356,6 @@ func RegisterConversions(s *runtime.Scheme) error {
 	}
 	if err := s.AddGeneratedConversionFunc((*MariaDBStatus)(nil), (*v1.MariaDBStatus)(nil), func(a, b interface{}, scope conversion.Scope) error {
 		return Convert_v1alpha2_MariaDBStatus_To_v1_MariaDBStatus(a.(*MariaDBStatus), b.(*v1.MariaDBStatus), scope)
-	}); err != nil {
-		return err
-	}
-	if err := s.AddGeneratedConversionFunc((*v1.MariaDBStatus)(nil), (*MariaDBStatus)(nil), func(a, b interface{}, scope conversion.Scope) error {
-		return Convert_v1_MariaDBStatus_To_v1alpha2_MariaDBStatus(a.(*v1.MariaDBStatus), b.(*MariaDBStatus), scope)
 	}); err != nil {
 		return err
 	}
@@ -521,11 +511,6 @@ func RegisterConversions(s *runtime.Scheme) error {
 	}
 	if err := s.AddGeneratedConversionFunc((*MySQLStatus)(nil), (*v1.MySQLStatus)(nil), func(a, b interface{}, scope conversion.Scope) error {
 		return Convert_v1alpha2_MySQLStatus_To_v1_MySQLStatus(a.(*MySQLStatus), b.(*v1.MySQLStatus), scope)
-	}); err != nil {
-		return err
-	}
-	if err := s.AddGeneratedConversionFunc((*v1.MySQLStatus)(nil), (*MySQLStatus)(nil), func(a, b interface{}, scope conversion.Scope) error {
-		return Convert_v1_MySQLStatus_To_v1alpha2_MySQLStatus(a.(*v1.MySQLStatus), b.(*MySQLStatus), scope)
 	}); err != nil {
 		return err
 	}
@@ -784,11 +769,6 @@ func RegisterConversions(s *runtime.Scheme) error {
 	}); err != nil {
 		return err
 	}
-	if err := s.AddGeneratedConversionFunc((*v1.RedisStatus)(nil), (*RedisStatus)(nil), func(a, b interface{}, scope conversion.Scope) error {
-		return Convert_v1_RedisStatus_To_v1alpha2_RedisStatus(a.(*v1.RedisStatus), b.(*RedisStatus), scope)
-	}); err != nil {
-		return err
-	}
 	if err := s.AddGeneratedConversionFunc((*RemoteReplicaSpec)(nil), (*v1.RemoteReplicaSpec)(nil), func(a, b interface{}, scope conversion.Scope) error {
 		return Convert_v1alpha2_RemoteReplicaSpec_To_v1_RemoteReplicaSpec(a.(*RemoteReplicaSpec), b.(*v1.RemoteReplicaSpec), scope)
 	}); err != nil {
@@ -864,6 +844,11 @@ func RegisterConversions(s *runtime.Scheme) error {
 	}); err != nil {
 		return err
 	}
+	if err := s.AddConversionFunc((*v1.ElasticsearchStatus)(nil), (*ElasticsearchStatus)(nil), func(a, b interface{}, scope conversion.Scope) error {
+		return Convert_v1_ElasticsearchStatus_To_v1alpha2_ElasticsearchStatus(a.(*v1.ElasticsearchStatus), b.(*ElasticsearchStatus), scope)
+	}); err != nil {
+		return err
+	}
 	if err := s.AddConversionFunc((*v1.KafkaCruiseControl)(nil), (*KafkaCruiseControl)(nil), func(a, b interface{}, scope conversion.Scope) error {
 		return Convert_v1_KafkaCruiseControl_To_v1alpha2_KafkaCruiseControl(a.(*v1.KafkaCruiseControl), b.(*KafkaCruiseControl), scope)
 	}); err != nil {
@@ -881,6 +866,11 @@ func RegisterConversions(s *runtime.Scheme) error {
 	}
 	if err := s.AddConversionFunc((*v1.MariaDBSpec)(nil), (*MariaDBSpec)(nil), func(a, b interface{}, scope conversion.Scope) error {
 		return Convert_v1_MariaDBSpec_To_v1alpha2_MariaDBSpec(a.(*v1.MariaDBSpec), b.(*MariaDBSpec), scope)
+	}); err != nil {
+		return err
+	}
+	if err := s.AddConversionFunc((*v1.MariaDBStatus)(nil), (*MariaDBStatus)(nil), func(a, b interface{}, scope conversion.Scope) error {
+		return Convert_v1_MariaDBStatus_To_v1alpha2_MariaDBStatus(a.(*v1.MariaDBStatus), b.(*MariaDBStatus), scope)
 	}); err != nil {
 		return err
 	}
@@ -916,6 +906,11 @@ func RegisterConversions(s *runtime.Scheme) error {
 	}
 	if err := s.AddConversionFunc((*v1.MySQLSpec)(nil), (*MySQLSpec)(nil), func(a, b interface{}, scope conversion.Scope) error {
 		return Convert_v1_MySQLSpec_To_v1alpha2_MySQLSpec(a.(*v1.MySQLSpec), b.(*MySQLSpec), scope)
+	}); err != nil {
+		return err
+	}
+	if err := s.AddConversionFunc((*v1.MySQLStatus)(nil), (*MySQLStatus)(nil), func(a, b interface{}, scope conversion.Scope) error {
+		return Convert_v1_MySQLStatus_To_v1alpha2_MySQLStatus(a.(*v1.MySQLStatus), b.(*MySQLStatus), scope)
 	}); err != nil {
 		return err
 	}
@@ -966,6 +961,11 @@ func RegisterConversions(s *runtime.Scheme) error {
 	}
 	if err := s.AddConversionFunc((*v1.RedisSpec)(nil), (*RedisSpec)(nil), func(a, b interface{}, scope conversion.Scope) error {
 		return Convert_v1_RedisSpec_To_v1alpha2_RedisSpec(a.(*v1.RedisSpec), b.(*RedisSpec), scope)
+	}); err != nil {
+		return err
+	}
+	if err := s.AddConversionFunc((*v1.RedisStatus)(nil), (*RedisStatus)(nil), func(a, b interface{}, scope conversion.Scope) error {
+		return Convert_v1_RedisStatus_To_v1alpha2_RedisStatus(a.(*v1.RedisStatus), b.(*RedisStatus), scope)
 	}); err != nil {
 		return err
 	}
@@ -1731,6 +1731,7 @@ func autoConvert_v1_ElasticsearchSpec_To_v1alpha2_ElasticsearchSpec(in *v1.Elast
 	}
 	out.Version = in.Version
 	out.Replicas = (*int32)(unsafe.Pointer(in.Replicas))
+	// WARNING: in.Distributed requires manual conversion: does not exist in peer-type
 	if in.Topology != nil {
 		in, out := &in.Topology, &out.Topology
 		*out = new(ElasticsearchClusterTopology)
@@ -1785,12 +1786,8 @@ func autoConvert_v1_ElasticsearchStatus_To_v1alpha2_ElasticsearchStatus(in *v1.E
 	out.ObservedGeneration = in.ObservedGeneration
 	out.Conditions = *(*[]clientgoapiv1.Condition)(unsafe.Pointer(&in.Conditions))
 	out.AuthSecret = (*Age)(unsafe.Pointer(in.AuthSecret))
+	// WARNING: in.DisasterRecovery requires manual conversion: does not exist in peer-type
 	return nil
-}
-
-// Convert_v1_ElasticsearchStatus_To_v1alpha2_ElasticsearchStatus is an autogenerated conversion function.
-func Convert_v1_ElasticsearchStatus_To_v1alpha2_ElasticsearchStatus(in *v1.ElasticsearchStatus, out *ElasticsearchStatus, s conversion.Scope) error {
-	return autoConvert_v1_ElasticsearchStatus_To_v1alpha2_ElasticsearchStatus(in, out, s)
 }
 
 func autoConvert_v1alpha2_ElasticsearchUserSpec_To_v1_ElasticsearchUserSpec(in *ElasticsearchUserSpec, out *v1.ElasticsearchUserSpec, s conversion.Scope) error {
@@ -2389,7 +2386,7 @@ func autoConvert_v1alpha2_MariaDBSpec_To_v1_MariaDBSpec(in *MariaDBSpec, out *v1
 	if err := Convert_v1_PodTemplateSpec_To_v2_PodTemplateSpec(&in.PodTemplate, &out.PodTemplate, s); err != nil {
 		return err
 	}
-	out.ServiceTemplates = *(*[]v1.NamedServiceTemplateSpec)(unsafe.Pointer(&in.ServiceTemplates))
+	out.ServiceTemplates = *(*[]v1.MariaDBNamedServiceTemplateSpec)(unsafe.Pointer(&in.ServiceTemplates))
 	out.RequireSSL = in.RequireSSL
 	out.TLS = (*clientgoapiv1.TLSConfig)(unsafe.Pointer(in.TLS))
 	out.Halted = in.Halted
@@ -2428,6 +2425,7 @@ func autoConvert_v1_MariaDBSpec_To_v1alpha2_MariaDBSpec(in *v1.MariaDBSpec, out 
 	out.HealthChecker = in.HealthChecker
 	out.Archiver = (*Archiver)(unsafe.Pointer(in.Archiver))
 	// WARNING: in.Distributed requires manual conversion: does not exist in peer-type
+	// WARNING: in.DisasterRecovery requires manual conversion: does not exist in peer-type
 	return nil
 }
 
@@ -2449,12 +2447,8 @@ func autoConvert_v1_MariaDBStatus_To_v1alpha2_MariaDBStatus(in *v1.MariaDBStatus
 	out.ObservedGeneration = in.ObservedGeneration
 	out.Conditions = *(*[]clientgoapiv1.Condition)(unsafe.Pointer(&in.Conditions))
 	out.AuthSecret = (*Age)(unsafe.Pointer(in.AuthSecret))
+	// WARNING: in.DisasterRecovery requires manual conversion: does not exist in peer-type
 	return nil
-}
-
-// Convert_v1_MariaDBStatus_To_v1alpha2_MariaDBStatus is an autogenerated conversion function.
-func Convert_v1_MariaDBStatus_To_v1alpha2_MariaDBStatus(in *v1.MariaDBStatus, out *MariaDBStatus, s conversion.Scope) error {
-	return autoConvert_v1_MariaDBStatus_To_v1alpha2_MariaDBStatus(in, out, s)
 }
 
 func autoConvert_v1alpha2_Memcached_To_v1_Memcached(in *Memcached, out *v1.Memcached, s conversion.Scope) error {
@@ -3217,6 +3211,7 @@ func autoConvert_v1_MySQLSpec_To_v1alpha2_MySQLSpec(in *v1.MySQLSpec, out *MySQL
 	if err := Convert_v1_AutoOpsSpec_To_v1alpha2_AutoOpsSpec(&in.AutoOps, &out.AutoOps, s); err != nil {
 		return err
 	}
+	// WARNING: in.Distributed requires manual conversion: does not exist in peer-type
 	out.Version = in.Version
 	out.Replicas = (*int32)(unsafe.Pointer(in.Replicas))
 	if in.Topology != nil {
@@ -3235,6 +3230,7 @@ func autoConvert_v1_MySQLSpec_To_v1alpha2_MySQLSpec(in *v1.MySQLSpec, out *MySQL
 	out.Monitor = (*monitoringagentapiapiv1.AgentSpec)(unsafe.Pointer(in.Monitor))
 	out.ConfigSecret = (*corev1.LocalObjectReference)(unsafe.Pointer(in.ConfigSecret))
 	// WARNING: in.Configuration requires manual conversion: does not exist in peer-type
+	// WARNING: in.DisasterRecovery requires manual conversion: does not exist in peer-type
 	if err := Convert_v2_PodTemplateSpec_To_v1_PodTemplateSpec(&in.PodTemplate, &out.PodTemplate, s); err != nil {
 		return err
 	}
@@ -3269,12 +3265,8 @@ func autoConvert_v1_MySQLStatus_To_v1alpha2_MySQLStatus(in *v1.MySQLStatus, out 
 	out.ObservedGeneration = in.ObservedGeneration
 	out.Conditions = *(*[]clientgoapiv1.Condition)(unsafe.Pointer(&in.Conditions))
 	out.AuthSecret = (*Age)(unsafe.Pointer(in.AuthSecret))
+	// WARNING: in.DisasterRecovery requires manual conversion: does not exist in peer-type
 	return nil
-}
-
-// Convert_v1_MySQLStatus_To_v1alpha2_MySQLStatus is an autogenerated conversion function.
-func Convert_v1_MySQLStatus_To_v1alpha2_MySQLStatus(in *v1.MySQLStatus, out *MySQLStatus, s conversion.Scope) error {
-	return autoConvert_v1_MySQLStatus_To_v1alpha2_MySQLStatus(in, out, s)
 }
 
 func autoConvert_v1alpha2_MySQLTopology_To_v1_MySQLTopology(in *MySQLTopology, out *v1.MySQLTopology, s conversion.Scope) error {
@@ -4388,6 +4380,7 @@ func autoConvert_v1_RedisSentinelSpec_To_v1alpha2_RedisSentinelSpec(in *v1.Redis
 	out.Monitor = (*monitoringagentapiapiv1.AgentSpec)(unsafe.Pointer(in.Monitor))
 	// WARNING: in.DeletionPolicy requires manual conversion: does not exist in peer-type
 	out.HealthChecker = in.HealthChecker
+	// WARNING: in.Distributed requires manual conversion: does not exist in peer-type
 	return nil
 }
 
@@ -4451,6 +4444,7 @@ func autoConvert_v1alpha2_RedisSpec_To_v1_RedisSpec(in *RedisSpec, out *v1.Redis
 	// WARNING: in.Coordinator requires manual conversion: does not exist in peer-type
 	out.AllowedSchemas = (*v1.AllowedConsumers)(unsafe.Pointer(in.AllowedSchemas))
 	out.HealthChecker = in.HealthChecker
+	out.Archiver = (*v1.Archiver)(unsafe.Pointer(in.Archiver))
 	return nil
 }
 
@@ -4489,6 +4483,8 @@ func autoConvert_v1_RedisSpec_To_v1alpha2_RedisSpec(in *v1.RedisSpec, out *Redis
 	// WARNING: in.DeletionPolicy requires manual conversion: does not exist in peer-type
 	out.AllowedSchemas = (*AllowedConsumers)(unsafe.Pointer(in.AllowedSchemas))
 	out.HealthChecker = in.HealthChecker
+	out.Archiver = (*Archiver)(unsafe.Pointer(in.Archiver))
+	// WARNING: in.Distributed requires manual conversion: does not exist in peer-type
 	return nil
 }
 
@@ -4510,12 +4506,8 @@ func autoConvert_v1_RedisStatus_To_v1alpha2_RedisStatus(in *v1.RedisStatus, out 
 	out.ObservedGeneration = in.ObservedGeneration
 	out.Conditions = *(*[]clientgoapiv1.Condition)(unsafe.Pointer(&in.Conditions))
 	out.AuthSecret = (*Age)(unsafe.Pointer(in.AuthSecret))
+	// WARNING: in.DisasterRecovery requires manual conversion: does not exist in peer-type
 	return nil
-}
-
-// Convert_v1_RedisStatus_To_v1alpha2_RedisStatus is an autogenerated conversion function.
-func Convert_v1_RedisStatus_To_v1alpha2_RedisStatus(in *v1.RedisStatus, out *RedisStatus, s conversion.Scope) error {
-	return autoConvert_v1_RedisStatus_To_v1alpha2_RedisStatus(in, out, s)
 }
 
 func autoConvert_v1alpha2_RemoteReplicaSpec_To_v1_RemoteReplicaSpec(in *RemoteReplicaSpec, out *v1.RemoteReplicaSpec, s conversion.Scope) error {

@@ -62,6 +62,7 @@ spec:
                         - neo4j-addon
                         - documentdb-addon
                         - milvus-addon
+                        - redis-addon
                         type: string
                       tasks:
                         properties:
@@ -285,6 +286,10 @@ spec:
                         items:
                           type: string
                         type: array
+                      innoDBCluster:
+                        items:
+                          type: string
+                        type: array
                       standalone:
                         items:
                           type: string
@@ -293,6 +298,10 @@ spec:
                   denylist:
                     properties:
                       groupReplication:
+                        items:
+                          type: string
+                        type: array
+                      innoDBCluster:
                         items:
                           type: string
                         type: array

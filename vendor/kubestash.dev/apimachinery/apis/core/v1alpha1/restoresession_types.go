@@ -132,6 +132,10 @@ type ManifestRestoreOptions struct {
 	// DocumentDB specifies the options for selecting particular DocumentDB components to restore in manifest restore
 	// +optional
 	DocumentDB *DocumentDBManifestOptions `json:"documentDB,omitempty"`
+
+	// Oracle specifies the options for selecting particular Oracle components to restore in manifest restore
+	// +optional
+	Oracle *KubeDBManifestOptions `json:"oracle,omitempty"`
 }
 
 // DocumentDBManifestOptions mirrors KubeDBManifestOptions, plus the backend Postgres superuser credential

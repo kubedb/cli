@@ -158,7 +158,7 @@ func Convert_v1alpha2_MariaDBSpec_To_v1_MariaDBSpec(in *MariaDBSpec, out *v1.Mar
 	if len(out.PodTemplate.Spec.Containers) > 0 {
 		out.PodTemplate.Spec.Containers[0].Name = kubedb.MariaDBContainerName // db container name used in petSet
 	}
-	out.ServiceTemplates = *(*[]v1.NamedServiceTemplateSpec)(unsafe.Pointer(&in.ServiceTemplates))
+	out.ServiceTemplates = *(*[]v1.MariaDBNamedServiceTemplateSpec)(unsafe.Pointer(&in.ServiceTemplates))
 	out.RequireSSL = in.RequireSSL
 	out.TLS = (*clientgoapiv1.TLSConfig)(unsafe.Pointer(in.TLS))
 	out.Halted = in.Halted
@@ -219,6 +219,17 @@ func Convert_v1_PostgresReplication_To_v1alpha2_PostgresReplication(in *v1.Postg
 // DisasterRecovery is reported only in v1.
 func Convert_v1_PostgresStatus_To_v1alpha2_PostgresStatus(in *v1.PostgresStatus, out *PostgresStatus, s conversion.Scope) error {
 	return autoConvert_v1_PostgresStatus_To_v1alpha2_PostgresStatus(in, out, s)
+}
+
+// Convert_v1_MariaDBStatus_To_v1alpha2_MariaDBStatus is lossy: DisasterRecovery is reported only in
+// v1.
+func Convert_v1_MariaDBStatus_To_v1alpha2_MariaDBStatus(in *v1.MariaDBStatus, out *MariaDBStatus, s conversion.Scope) error {
+	return autoConvert_v1_MariaDBStatus_To_v1alpha2_MariaDBStatus(in, out, s)
+}
+
+// Convert_v1_MySQLStatus_To_v1alpha2_MySQLStatus is lossy: DisasterRecovery is reported only in v1.
+func Convert_v1_MySQLStatus_To_v1alpha2_MySQLStatus(in *v1.MySQLStatus, out *MySQLStatus, s conversion.Scope) error {
+	return autoConvert_v1_MySQLStatus_To_v1alpha2_MySQLStatus(in, out, s)
 }
 
 func Convert_v1alpha2_PostgresSpec_To_v1_PostgresSpec(in *PostgresSpec, out *v1.PostgresSpec, s conversion.Scope) error {
@@ -842,6 +853,12 @@ func Convert_v1_RedisSpec_To_v1alpha2_RedisSpec(in *v1.RedisSpec, out *RedisSpec
 	return nil
 }
 
+// Convert_v1_RedisStatus_To_v1alpha2_RedisStatus is lossy and therefore cannot be
+// generated: DisasterRecovery is reported only in v1.
+func Convert_v1_RedisStatus_To_v1alpha2_RedisStatus(in *v1.RedisStatus, out *RedisStatus, s conversion.Scope) error {
+	return autoConvert_v1_RedisStatus_To_v1alpha2_RedisStatus(in, out, s)
+}
+
 func Convert_v1alpha2_PerconaXtraDBSpec_To_v1_PerconaXtraDBSpec(in *PerconaXtraDBSpec, out *v1.PerconaXtraDBSpec, s conversion.Scope) error {
 	if err := Convert_v1alpha2_AutoOpsSpec_To_v1_AutoOpsSpec(&in.AutoOps, &out.AutoOps, s); err != nil {
 		return err
@@ -998,6 +1015,12 @@ func Convert_v1alpha2_MemcachedSpec_To_v1_MemcachedSpec(in *MemcachedSpec, out *
 	out.DeletionPolicy = v1.DeletionPolicy(in.TerminationPolicy)
 	out.HealthChecker = in.HealthChecker
 	return nil
+}
+
+// Convert_v1_ElasticsearchStatus_To_v1alpha2_ElasticsearchStatus is lossy: DisasterRecovery is
+// reported only in v1.
+func Convert_v1_ElasticsearchStatus_To_v1alpha2_ElasticsearchStatus(in *v1.ElasticsearchStatus, out *ElasticsearchStatus, s conversion.Scope) error {
+	return autoConvert_v1_ElasticsearchStatus_To_v1alpha2_ElasticsearchStatus(in, out, s)
 }
 
 func Convert_v1_ElasticsearchSpec_To_v1alpha2_ElasticsearchSpec(in *v1.ElasticsearchSpec, out *ElasticsearchSpec, s conversion.Scope) error {

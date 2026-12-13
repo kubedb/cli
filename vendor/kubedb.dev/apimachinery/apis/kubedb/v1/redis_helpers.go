@@ -68,6 +68,17 @@ func (r Redis) OffshootSelectors(extraSelectors ...map[string]string) map[string
 		meta_util.InstanceLabelKey:  r.Name,
 		meta_util.ManagedByLabelKey: kubedb.GroupName,
 	}
+	if r.Spec.Distributed {
+		// The ManifestWork watcher only routes a ManifestWork back to its database when
+		// it carries the namespace label, because ManifestWorks live in the per-cluster
+		// namespace on the hub, not in the database namespace.
+		selector[meta_util.NamespaceLabelKey] = r.Namespace
+	}
+	if dc := r.DataCenter(); dc != "" {
+		// A per data center view selects only the pods of its own data center, so the
+		// PetSets of different data centers never adopt each other's pods.
+		selector[RedisDataCenterLabel] = dc
+	}
 	return meta_util.OverwriteKeys(selector, extraSelectors...)
 }
 
@@ -81,6 +92,14 @@ func (r Redis) PodLabels(extraLabels ...map[string]string) map[string]string {
 
 func (r Redis) PodControllerLabels(extraLabels ...map[string]string) map[string]string {
 	return r.offshootLabels(meta_util.OverwriteKeys(r.OffshootSelectors(), extraLabels...), r.Spec.PodTemplate.Controller.Labels)
+}
+
+func (r Redis) SidekickLabels(skName string) map[string]string {
+	return meta_util.OverwriteKeys(nil, kubedb.CommonSidekickLabels(), map[string]string{
+		meta_util.InstanceLabelKey: skName,
+		kubedb.SidekickOwnerName:   r.Name,
+		kubedb.SidekickOwnerKind:   r.ResourceFQN(),
+	})
 }
 
 func (r Redis) ServiceLabels(alias ServiceAlias, extraLabels ...map[string]string) map[string]string {
@@ -137,6 +156,9 @@ func (r Redis) StandbyServiceName() string {
 }
 
 func (r Redis) GoverningServiceName() string {
+	if dc := r.DataCenter(); dc != "" {
+		return r.GoverningServiceNameForDC(dc)
+	}
 	return meta_util.NameWithSuffix(r.ServiceName(), "pods")
 }
 
@@ -146,7 +168,17 @@ func (r Redis) ConfigSecretName() string {
 }
 
 func (r Redis) BaseNameForShard() string {
-	return fmt.Sprintf("%s-shard", r.OffshootName())
+	return fmt.Sprintf("%s-shard", r.PetSetName())
+}
+
+// PetSetName is the PetSet of a Standalone or Sentinel mode Redis, <db> for a single
+// cluster Redis and <db>-<dc> for the per data center view of a distributed Redis.
+// In Cluster mode it is the base of the shard PetSet names.
+func (r Redis) PetSetName() string {
+	if dc := r.DataCenter(); dc != "" {
+		return r.PetSetNameForDC(dc)
+	}
+	return r.OffshootName()
 }
 
 func (r Redis) PetSetNameWithShard(i int) string {
@@ -154,7 +186,48 @@ func (r Redis) PetSetNameWithShard(i int) string {
 }
 
 func (r Redis) Address() string {
+	if r.Spec.Distributed {
+		return fmt.Sprintf("%v.%v.svc.%s:%d", r.Name, r.Namespace, kubedb.KubeSliceDomainSuffix, kubedb.RedisDatabasePort)
+	}
 	return fmt.Sprintf("%v.%v.svc:%d", r.Name, r.Namespace, kubedb.RedisDatabasePort)
+}
+
+// IsDistributed reports whether the Redis pods run on OCM managed (spoke) clusters.
+func (r Redis) IsDistributed() bool {
+	return r.Spec.Distributed
+}
+
+// OffshootDistributedRBACName is the ManifestWork that carries the ServiceAccount,
+// Role and RoleBinding of a distributed Redis to each spoke cluster.
+func (r Redis) OffshootDistributedRBACName() string {
+	return meta_util.NameWithSuffix(r.OffshootName(), kubedb.DistributedRBACNameSuffix)
+}
+
+// OffshootDistributedServiceExportName is the ManifestWork that carries the KubeSlice
+// ServiceExports of a distributed Redis to each spoke cluster.
+func (r Redis) OffshootDistributedServiceExportName() string {
+	return meta_util.NameWithSuffix(r.OffshootName(), kubedb.DistributedServiceExportNameSuffix)
+}
+
+// OffshootDistributedServiceName is the ManifestWork that carries the in-cluster
+// Services (governing, primary, standby) of a distributed Redis to each spoke cluster.
+func (r Redis) OffshootDistributedServiceName() string {
+	return meta_util.NameWithSuffix(r.OffshootName(), "services")
+}
+
+// OffshootDistributedAuthSecretName is the ManifestWork that carries the auth Secret.
+func (r Redis) OffshootDistributedAuthSecretName() string {
+	return meta_util.NameWithSuffix(r.OffshootName(), kubedb.DistributedAuthSecretNameSuffix)
+}
+
+// OffshootDistributedTLSName is the ManifestWork that carries the TLS certificate Secrets.
+func (r Redis) OffshootDistributedTLSName() string {
+	return meta_util.NameWithSuffix(r.OffshootName(), kubedb.DistributedTLSSecretNameSuffix)
+}
+
+// OffshootDistributedConfigSecretName is the ManifestWork that carries the config Secrets.
+func (r Redis) OffshootDistributedConfigSecretName() string {
+	return meta_util.NameWithSuffix(r.OffshootName(), kubedb.DistributedCustomConfigSecretNameSuffix)
 }
 
 type redisApp struct {
@@ -486,6 +559,15 @@ func (r *Redis) ReplicasAreReady(lister pslister.PetSetLister) (bool, string, er
 	expectedItems := 1
 	if r.Spec.Mode == RedisModeCluster {
 		expectedItems = int(pointer.Int32(r.Spec.Cluster.Shards))
+	}
+	if r.Spec.Distributed {
+		// One PetSet (per shard) in every data center. The data centers are known only
+		// once the operator has written the DR status; until then the PetSets of the
+		// data centers created so far must not count as all of them.
+		if r.Status.DisasterRecovery == nil || len(r.Status.DisasterRecovery.DataCenters) == 0 {
+			return false, "Waiting for the data center status of the distributed Redis.", nil
+		}
+		expectedItems *= len(r.Status.DisasterRecovery.DataCenters)
 	}
 	return checkReplicas(lister.PetSets(r.Namespace), labels.SelectorFromSet(r.OffshootLabels()), expectedItems)
 }

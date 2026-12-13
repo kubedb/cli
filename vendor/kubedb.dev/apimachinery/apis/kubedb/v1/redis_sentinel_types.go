@@ -97,6 +97,13 @@ type RedisSentinelSpec struct {
 	// +optional
 	// +kubebuilder:default={periodSeconds: 10, timeoutSeconds: 10, failureThreshold: 1}
 	HealthChecker kmapi.HealthCheckSpec `json:"healthChecker"`
+
+	// Distributed, if set true, runs the sentinel pods on the OCM managed (spoke) clusters
+	// listed in the PlacementPolicy referenced by spec.podTemplate.spec.podPlacementPolicy.
+	// The operator then ships the offshoot objects (RBAC, Secrets, ServiceExports) to those
+	// clusters as ManifestWorks instead of creating them directly.
+	// +optional
+	Distributed bool `json:"distributed,omitempty"`
 }
 
 type RedisSentinelStatus struct {

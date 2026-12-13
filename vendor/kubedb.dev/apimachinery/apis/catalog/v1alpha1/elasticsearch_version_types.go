@@ -104,6 +104,15 @@ type ElasticsearchVersionSpec struct {
 
 	// +optional
 	GitSyncer GitSyncer `json:"gitSyncer,omitempty"`
+
+	// Coordinator is the DC-DR coordinator image (es-coordinator).
+	// +optional
+	Coordinator ElasticsearchVersionCoordinator `json:"coordinator,omitempty"`
+}
+
+// ElasticsearchVersionCoordinator is the Elasticsearch DC-DR coordinator image.
+type ElasticsearchVersionCoordinator struct {
+	Image string `json:"image"`
 }
 
 // ElasticsearchVersionDatabase is the Elasticsearch Database image
