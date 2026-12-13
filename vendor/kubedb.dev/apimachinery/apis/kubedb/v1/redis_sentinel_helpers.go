@@ -59,11 +59,43 @@ func (rs RedisSentinel) OffshootName() string {
 }
 
 func (rs RedisSentinel) OffshootSelectors() map[string]string {
-	return map[string]string{
+	selector := map[string]string{
 		meta_util.NameLabelKey:      rs.ResourceFQN(),
 		meta_util.InstanceLabelKey:  rs.Name,
 		meta_util.ManagedByLabelKey: kubedb.GroupName,
 	}
+	if rs.Spec.Distributed {
+		selector[meta_util.NamespaceLabelKey] = rs.Namespace
+	}
+	if dc := rs.DataCenter(); dc != "" {
+		selector[RedisDataCenterLabel] = dc
+	}
+	return selector
+}
+
+// IsDistributed reports whether the sentinel pods run on OCM managed (spoke) clusters.
+func (rs RedisSentinel) IsDistributed() bool {
+	return rs.Spec.Distributed
+}
+
+func (rs RedisSentinel) OffshootDistributedRBACName() string {
+	return meta_util.NameWithSuffix(rs.OffshootName(), kubedb.DistributedRBACNameSuffix)
+}
+
+func (rs RedisSentinel) OffshootDistributedServiceExportName() string {
+	return meta_util.NameWithSuffix(rs.OffshootName(), kubedb.DistributedServiceExportNameSuffix)
+}
+
+func (rs RedisSentinel) OffshootDistributedServiceName() string {
+	return meta_util.NameWithSuffix(rs.OffshootName(), "services")
+}
+
+func (rs RedisSentinel) OffshootDistributedAuthSecretName() string {
+	return meta_util.NameWithSuffix(rs.OffshootName(), kubedb.DistributedAuthSecretNameSuffix)
+}
+
+func (rs RedisSentinel) OffshootDistributedTLSName() string {
+	return meta_util.NameWithSuffix(rs.OffshootName(), kubedb.DistributedTLSSecretNameSuffix)
 }
 
 func (rs RedisSentinel) OffshootLabels() map[string]string {
@@ -116,10 +148,16 @@ func (rs RedisSentinel) GetAuthSecretName() string {
 }
 
 func (rs RedisSentinel) GoverningServiceName() string {
+	if dc := rs.DataCenter(); dc != "" {
+		return rs.GoverningServiceNameForDC(dc)
+	}
 	return meta_util.NameWithSuffix(rs.OffshootName(), "pods")
 }
 
 func (r RedisSentinel) Address() string {
+	if r.Spec.Distributed {
+		return fmt.Sprintf("%v.%v.svc.%s:%d", r.Name, r.Namespace, kubedb.KubeSliceDomainSuffix, kubedb.RedisSentinelPort)
+	}
 	return fmt.Sprintf("%v.%v.svc:%d", r.Name, r.Namespace, kubedb.RedisSentinelPort)
 }
 

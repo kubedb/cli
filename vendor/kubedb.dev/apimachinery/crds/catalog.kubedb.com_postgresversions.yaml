@@ -62,6 +62,7 @@ spec:
                         - neo4j-addon
                         - documentdb-addon
                         - milvus-addon
+                        - redis-addon
                         type: string
                       tasks:
                         properties:
@@ -145,6 +146,11 @@ spec:
                 properties:
                   baseOS:
                     type: string
+                  extensions:
+                    items:
+                      type: string
+                    type: array
+                    x-kubernetes-list-type: set
                   image:
                     type: string
                 required:

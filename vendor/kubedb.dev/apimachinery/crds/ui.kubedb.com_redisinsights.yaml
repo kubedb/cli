@@ -102,6 +102,58 @@ spec:
                   - type
                   type: object
                 type: array
+              disasterRecovery:
+                properties:
+                  activeDC:
+                    type: string
+                  dataCenters:
+                    items:
+                      properties:
+                        clusterName:
+                          type: string
+                        healthy:
+                          type: boolean
+                        lagBytes:
+                          format: int64
+                          type: integer
+                        lagObservedAt:
+                          format: date-time
+                          type: string
+                        linkStatus:
+                          type: string
+                        master:
+                          type: string
+                        notReadyPods:
+                          items:
+                            type: string
+                          type: array
+                        role:
+                          type: string
+                        writable:
+                          type: boolean
+                        writableObservedAt:
+                          format: date-time
+                          type: string
+                      required:
+                      - clusterName
+                      type: object
+                    type: array
+                  lastTransitionTime:
+                    format: date-time
+                    type: string
+                  phase:
+                    enum:
+                    - Bootstrapping
+                    - Steady
+                    - FailingOver
+                    - FailingBack
+                    - Degraded
+                    type: string
+                  protected:
+                    type: boolean
+                  protectionMessage:
+                    type: string
+                type: object
               observedGeneration:
                 format: int64
                 type: integer

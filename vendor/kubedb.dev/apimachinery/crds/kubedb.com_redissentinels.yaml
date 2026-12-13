@@ -85,6 +85,8 @@ spec:
                 type: string
               disableAuth:
                 type: boolean
+              distributed:
+                type: boolean
               halted:
                 type: boolean
               healthChecker:

@@ -70,3 +70,18 @@ func (m MySQLVersion) ValidateSpecs() error {
 	}
 	return nil
 }
+
+// UpdateConstraintsFor returns the allowlist and denylist of versions that a MySQL of the given
+// topology can be updated to. topology is nil for a standalone server, otherwise it is the
+// mode of spec.topology (GroupReplication, InnoDBCluster, SemiSync, RemoteReplica).
+// InnoDBCluster uses its own lists when set, and falls back to the groupReplication lists otherwise.
+func (m MySQLVersion) UpdateConstraintsFor(mode *string) (allowlist, denylist []string) {
+	c := m.Spec.UpdateConstraints
+	if mode == nil {
+		return c.Allowlist.Standalone, c.Denylist.Standalone
+	}
+	if *mode == "InnoDBCluster" && (len(c.Allowlist.InnoDBCluster) > 0 || len(c.Denylist.InnoDBCluster) > 0) {
+		return c.Allowlist.InnoDBCluster, c.Denylist.InnoDBCluster
+	}
+	return c.Allowlist.GroupReplication, c.Denylist.GroupReplication
+}

@@ -126,6 +126,17 @@ type MySQLUpdateVersionSpec struct {
 type MySQLHorizontalScalingSpec struct {
 	// Number of nodes/members of the group
 	Member *int32 `json:"member,omitempty"`
+	// DataCenters sets the member count of individual data centers of a DC-DR MySQL.
+	// +optional
+	DataCenters []MySQLHorizontalScalingDC `json:"dataCenters,omitempty"`
+}
+
+// MySQLHorizontalScalingDC is the member count of one data center of a DC-DR MySQL.
+type MySQLHorizontalScalingDC struct {
+	// ClusterName is the data center, a Member distributionRule of the PlacementPolicy.
+	ClusterName string `json:"clusterName"`
+	// Replicas is the member count of this data center.
+	Replicas int32 `json:"replicas"`
 }
 
 type MySQLReplicationModeTransformSpec struct {

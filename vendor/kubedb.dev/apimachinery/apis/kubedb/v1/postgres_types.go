@@ -517,56 +517,30 @@ type PostgresStatus struct {
 }
 
 // PostgresDRPhase is the cross data center DR phase of a distributed Postgres.
-type PostgresDRPhase string
+//
+// Deprecated: use DRPhase.
+type PostgresDRPhase = DRPhase
 
 const (
-	PostgresDRPhaseSteady      PostgresDRPhase = "Steady"
-	PostgresDRPhaseFailingOver PostgresDRPhase = "FailingOver"
-	PostgresDRPhaseFailingBack PostgresDRPhase = "FailingBack"
-	PostgresDRPhaseDegraded    PostgresDRPhase = "Degraded"
+	PostgresDRPhaseSteady      = DRPhaseSteady
+	PostgresDRPhaseFailingOver = DRPhaseFailingOver
+	PostgresDRPhaseFailingBack = DRPhaseFailingBack
+	PostgresDRPhaseDegraded    = DRPhaseDegraded
 )
 
 // PostgresDisasterRecoveryStatus reports the per data center DC-DR view of a
 // distributed Postgres. The cross-DC decision is owned by the dr-controlplane
 // primary-DC Lease; this status reflects it on the single Database object.
+//
+// Protected reports whether the database currently has cross data center DR protection: at least
+// one Member data center other than the active one is confirmed to be streaming within the lag
+// budget, as of a fresh observation.
 type PostgresDisasterRecoveryStatus struct {
-	// ActiveDC is the data center that currently holds the primary DC Lease and runs the writable primary.
-	// +optional
-	ActiveDC string `json:"activeDC,omitempty"`
-
-	// Phase is the DC-DR phase.
-	// +optional
-	Phase PostgresDRPhase `json:"phase,omitempty"`
+	DisasterRecoveryCommonStatus `json:",inline"`
 
 	// DataCenters is the per data center view, one entry per Member DC.
 	// +optional
 	DataCenters []PostgresDCStatus `json:"dataCenters,omitempty"`
-
-	// LastTransitionTime is when ActiveDC last changed.
-	// +optional
-	LastTransitionTime *metav1.Time `json:"lastTransitionTime,omitempty"`
-
-	// Protected reports whether the database currently has cross data center DR protection: at
-	// least one Member data center other than the active one is confirmed to be streaming within
-	// the lag budget, as of a fresh observation.
-	//
-	// This is deliberately separate from Phase and from the per-DC Healthy flags. After every
-	// promotion there is a window in which the new primary is up and serving while the demoted
-	// data center has not finished re-cascading, so the database is running with no surviving
-	// copy of its writes anywhere else. A second fault landing in that window is roughly twice
-	// as expensive as the first. Protected is the field that answers "is it safe to do this
-	// again yet" without having to infer it from lag and health.
-	//
-	// nil means unknown, which is NOT the same as false: the hub could not establish the
-	// protection state this cycle. Treat unknown as unprotected when deciding whether to
-	// proceed with a planned operation.
-	// +optional
-	Protected *bool `json:"protected,omitempty"`
-
-	// ProtectionMessage explains the current value of Protected in operator-facing terms, for
-	// example which data center is not streaming yet, or why protection could not be established.
-	// +optional
-	ProtectionMessage string `json:"protectionMessage,omitempty"`
 }
 
 // PostgresDCStatus is one data center's local view inside a distributed Postgres.

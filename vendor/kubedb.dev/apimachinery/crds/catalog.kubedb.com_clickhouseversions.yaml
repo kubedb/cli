@@ -59,6 +59,7 @@ spec:
                         - neo4j-addon
                         - documentdb-addon
                         - milvus-addon
+                        - redis-addon
                         type: string
                       tasks:
                         properties:
@@ -115,6 +116,13 @@ spec:
                     type: object
                 type: object
               clickHouseKeeper:
+                properties:
+                  image:
+                    type: string
+                required:
+                - image
+                type: object
+              coordinator:
                 properties:
                   image:
                     type: string

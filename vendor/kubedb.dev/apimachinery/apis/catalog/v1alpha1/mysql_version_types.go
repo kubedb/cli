@@ -150,6 +150,9 @@ type MySQLVersionAllowlist struct {
 	Standalone []string `json:"standalone,omitempty"`
 	// List of all accepted versions for upgrade request of a GroupReplication cluster. empty indicates all accepted
 	GroupReplication []string `json:"groupReplication,omitempty"`
+	// List of all accepted versions for upgrade request of an InnoDBCluster.
+	// If both allowlist and denylist innoDBCluster are empty, groupReplication is used.
+	InnoDBCluster []string `json:"innoDBCluster,omitempty"`
 }
 
 type MySQLVersionDenylist struct {
@@ -157,6 +160,9 @@ type MySQLVersionDenylist struct {
 	Standalone []string `json:"standalone,omitempty"`
 	// List of all rejected versions for upgrade request of a GroupReplication cluster
 	GroupReplication []string `json:"groupReplication,omitempty"`
+	// List of all rejected versions for upgrade request of an InnoDBCluster.
+	// If both allowlist and denylist innoDBCluster are empty, groupReplication is used.
+	InnoDBCluster []string `json:"innoDBCluster,omitempty"`
 }
 
 // +k8s:deepcopy-gen:interfaces=k8s.io/apimachinery/pkg/runtime.Object

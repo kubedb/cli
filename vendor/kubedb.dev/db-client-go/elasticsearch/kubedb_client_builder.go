@@ -640,6 +640,13 @@ func (o *KubeDBClientBuilder) getDefaultTLSConfig() (*tls.Config, error) {
 	return defaultTLSConfig, nil
 }
 
+// ServiceURL is the REST endpoint of the database's Service. A distributed DC-DR Elasticsearch
+// runs one cluster per DC on the spoke clusters and its <db> Service selects the active DC's, so
+// the operator on the hub reaches it over the KubeSlice overlay.
 func (o *KubeDBClientBuilder) ServiceURL() string {
-	return fmt.Sprintf("%v://%s.%s.svc:%d", o.db.GetConnectionScheme(), o.db.ServiceName(), o.db.GetNamespace(), kubedb.ElasticsearchRestPort)
+	domain := "svc"
+	if o.db.IsDCDRDistributed() {
+		domain = "svc." + kubedb.KubeSliceDomainSuffix
+	}
+	return fmt.Sprintf("%v://%s.%s.%s:%d", o.db.GetConnectionScheme(), o.db.ServiceName(), o.db.GetNamespace(), domain, kubedb.ElasticsearchRestPort)
 }
