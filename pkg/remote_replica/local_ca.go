@@ -32,11 +32,13 @@ import (
 
 	core "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/klog/v2"
 	"sigs.k8s.io/yaml"
 )
 
-// clientCertValidity is how long a locally issued client certificate stays valid.
-// It is clamped to the CA's own NotAfter, since a leaf outliving its CA is useless.
+// clientCertValidity is how long a locally issued client certificate stays valid
+// when --client-cert-duration is not given. Whatever the validity, it is clamped to
+// the CA's own NotAfter, since a leaf outliving its CA is useless.
 const clientCertValidity = 365 * 24 * time.Hour
 
 // parseCAPair decodes a PEM CA certificate and its private key and verifies they
@@ -89,8 +91,9 @@ func parseCAPair(caCertPEM, caKeyPEM []byte) (*x509.Certificate, crypto.Signer, 
 // issueClientCertFromCA generates a fresh RSA key pair and a client-auth
 // certificate for userName signed by the given CA. The certificate's CommonName
 // is the username — that is what PostgreSQL cert authentication maps to the
-// database role — and dnsSANs land in the SAN extension.
-func issueClientCertFromCA(userName string, dnsSANs []string, caCertPEM, caKeyPEM []byte) (certPEM, keyPEM []byte, err error) {
+// database role — and dnsSANs land in the SAN extension. validity <= 0 means the
+// default clientCertValidity; the result never outlives the CA.
+func issueClientCertFromCA(userName string, dnsSANs []string, validity time.Duration, caCertPEM, caKeyPEM []byte) (certPEM, keyPEM []byte, err error) {
 	caCert, caKey, err := parseCAPair(caCertPEM, caKeyPEM)
 	if err != nil {
 		return nil, nil, err
@@ -106,8 +109,13 @@ func issueClientCertFromCA(userName string, dnsSANs []string, caCertPEM, caKeyPE
 	}
 
 	now := time.Now()
-	notAfter := now.Add(clientCertValidity)
+	if validity <= 0 {
+		validity = clientCertValidity
+	}
+	notAfter := now.Add(validity)
 	if notAfter.After(caCert.NotAfter) {
+		klog.Warningf("requested client certificate validity %s ends after the CA expires (%s); clamping to the CA's NotAfter",
+			validity, caCert.NotAfter.UTC().Format(time.RFC3339))
 		notAfter = caCert.NotAfter
 	}
 	tmpl := &x509.Certificate{
@@ -138,7 +146,7 @@ func issueClientCertFromCA(userName string, dnsSANs []string, caCertPEM, caKeyPE
 // files given on the command line — no cert-manager involved — and packages it as
 // the kubernetes.io/tls Secret the remote replica will mount (ca.crt, tls.crt,
 // tls.key; the operator remaps tls.* to client.* at mount time).
-func generateTlsSecretFromLocalCA(userName, ns, caCertPath, caKeyPath string, dnsSANs []string, opts *common.PostgresOpts) ([]byte, string, error) {
+func generateTlsSecretFromLocalCA(userName, ns, caCertPath, caKeyPath string, dnsSANs []string, validity time.Duration, opts *common.PostgresOpts) ([]byte, string, error) {
 	caCertPEM, err := os.ReadFile(caCertPath)
 	if err != nil {
 		return nil, "", fmt.Errorf("failed to read --ca-cert: %v", err)
@@ -147,7 +155,7 @@ func generateTlsSecretFromLocalCA(userName, ns, caCertPath, caKeyPath string, dn
 	if err != nil {
 		return nil, "", fmt.Errorf("failed to read --ca-key: %v", err)
 	}
-	certPEM, keyPEM, err := issueClientCertFromCA(userName, dnsSANs, caCertPEM, caKeyPEM)
+	certPEM, keyPEM, err := issueClientCertFromCA(userName, dnsSANs, validity, caCertPEM, caKeyPEM)
 	if err != nil {
 		return nil, "", err
 	}

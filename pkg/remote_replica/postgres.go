@@ -57,6 +57,7 @@ func PostgreSQlAPP(f cmdutil.Factory) *cobra.Command {
 	var userName, password, dns, ns, authSecretName, replicaName string
 	var caCertPath, caKeyPath string
 	var clientSANs []string
+	var clientCertDuration time.Duration
 	var port int32
 	var yes bool
 
@@ -89,11 +90,16 @@ func PostgreSQlAPP(f cmdutil.Factory) *cobra.Command {
 				}
 			}
 
+			if clientCertDuration < 0 {
+				log.Fatal("--client-cert-duration must not be negative")
+			}
+
 			var buffer []byte
 			buffer, err := generateConfig(f, userName, password, dns, ns, authSecretName, replicaName, port, args[0], tlsIssueOptions{
 				CACertPath: caCertPath,
 				CAKeyPath:  caKeyPath,
 				DNSSANs:    clientSANs,
+				Duration:   clientCertDuration,
 			})
 			if err != nil {
 				log.Fatal(err)
@@ -136,6 +142,9 @@ func PostgreSQlAPP(f cmdutil.Factory) *cobra.Command {
 	cmd.PersistentFlags().StringVar(&replicaName, "replica-name", "", "when set, also emit a ready-to-apply remote replica Postgres manifest with this name, sized from the source spec")
 	cmd.PersistentFlags().StringVar(&caCertPath, "ca-cert", "", "path to a CA certificate PEM; when set (together with --ca-key) the client certificate is issued locally from this CA instead of through cert-manager")
 	cmd.PersistentFlags().StringVar(&caKeyPath, "ca-key", "", "path to the CA private key PEM matching --ca-cert; required to sign the client certificate")
+	cmd.PersistentFlags().DurationVar(&clientCertDuration, "client-cert-duration", 0,
+		"validity of the generated client certificate, e.g. 87600h for 10 years. Default: the source's client certificate duration "+
+			"(cert-manager default 90d) or 1 year with --ca-cert. Never outlives the signing CA, and the issuer may cap it")
 	cmd.PersistentFlags().StringSliceVar(&clientSANs, "client-sans", nil, "comma separated DNS names to set as SANs on the generated client certificate")
 	return &cmd
 }
@@ -147,6 +156,8 @@ type tlsIssueOptions struct {
 	CACertPath string
 	CAKeyPath  string
 	DNSSANs    []string
+	// Duration, when > 0, overrides the client certificate's validity.
+	Duration time.Duration
 }
 
 func generateConfig(f cmdutil.Factory, userName string, password string, dns string, ns string, authSecretName string, replicaName string, port int32, dbname string, tlsOpt tlsIssueOptions) ([]byte, error) {
@@ -175,14 +186,14 @@ func generateConfig(f cmdutil.Factory, userName string, password string, dns str
 		// cert-manager entirely. This also covers sources whose TLS was configured
 		// outside cert-manager (hardened/bring-your-own-CA setups).
 		var tlsBuff []byte
-		tlsBuff, tlsSecretName, err = generateTlsSecretFromLocalCA(userName, ns, tlsOpt.CACertPath, tlsOpt.CAKeyPath, tlsOpt.DNSSANs, opts)
+		tlsBuff, tlsSecretName, err = generateTlsSecretFromLocalCA(userName, ns, tlsOpt.CACertPath, tlsOpt.CAKeyPath, tlsOpt.DNSSANs, tlsOpt.Duration, opts)
 		if err != nil {
 			return nil, fmt.Errorf("failed to generate tls secret from --ca-cert: %v", err)
 		}
 		buffer = append(buffer, tlsBuff...)
 	case apb.Spec.TLSSecret != nil:
 		var tlsBuff []byte
-		tlsBuff, tlsSecretName, err = generateTlsSecret(userName, apb, ns, tlsOpt.DNSSANs, opts)
+		tlsBuff, tlsSecretName, err = generateTlsSecret(userName, apb, ns, tlsOpt.DNSSANs, tlsOpt.Duration, opts)
 		if err != nil {
 			return nil, fmt.Errorf("failed to generate tls secret %v", err)
 		}
@@ -314,8 +325,8 @@ func generateReplicaSpec(src *dbapi.Postgres, name, ns, sourceRefName, authSecre
 	return yaml.Marshal(m)
 }
 
-func generateTlsSecret(userName string, apb *appApi.AppBinding, ns string, extraSANs []string, opts *common.PostgresOpts) ([]byte, string, error) {
-	_, err := ensureClientCert(opts, apb, opts.DB, dbapi.PostgresClientCert, userName, extraSANs)
+func generateTlsSecret(userName string, apb *appApi.AppBinding, ns string, extraSANs []string, duration time.Duration, opts *common.PostgresOpts) ([]byte, string, error) {
+	_, err := ensureClientCert(opts, apb, opts.DB, dbapi.PostgresClientCert, userName, extraSANs, duration)
 	if err != nil {
 		return nil, "", fmt.Errorf("failed to ensure client cert %v", err)
 	}
@@ -440,7 +451,7 @@ func generateUser(opts *common.PostgresOpts, name string, password string) error
 	return nil
 }
 
-func ensureClientCert(opts *common.PostgresOpts, apb *appApi.AppBinding, postgres *dbapi.Postgres, alias dbapi.PostgresCertificateAlias, username string, extraSANs []string) (kutil.VerbType, error) {
+func ensureClientCert(opts *common.PostgresOpts, apb *appApi.AppBinding, postgres *dbapi.Postgres, alias dbapi.PostgresCertificateAlias, username string, extraSANs []string, durationOverride time.Duration) (kutil.VerbType, error) {
 	var duration, renewBefore *metav1.Duration
 	var subject *cm_api.X509Subject
 	var dnsNames, ipAddresses, uriSANs, emailSANs []string
@@ -463,6 +474,15 @@ func ensureClientCert(opts *common.PostgresOpts, apb *appApi.AppBinding, postgre
 		}
 		uriSANs = cert.URIs
 		emailSANs = cert.EmailAddresses
+	}
+
+	if durationOverride > 0 {
+		duration = &metav1.Duration{Duration: durationOverride}
+		// cert-manager rejects renewBefore >= duration; drop an inherited one that no
+		// longer fits and let cert-manager apply its default (2/3 of the duration).
+		if renewBefore != nil && renewBefore.Duration >= durationOverride {
+			renewBefore = nil
+		}
 	}
 
 	ref := metav1.NewControllerRef(apb, appApi.SchemeGroupVersion.WithKind(appApi.ResourceKindApp))
