@@ -103,7 +103,8 @@ func (m netPolMatcher) kubedbPeers(name, policyNS string) []netv1.NetworkPolicyP
 	if policyNS != m.ns {
 		p.NamespaceSelector = &metav1.LabelSelector{MatchLabels: map[string]string{labelNamespaceName: m.ns}}
 	}
-	out := []netv1.NetworkPolicyPeer{p}
+	out := make([]netv1.NetworkPolicyPeer, 0, 1+len(m.operatorNS))
+	out = append(out, p)
 	for _, ns := range m.operatorNS {
 		out = append(out, netv1.NetworkPolicyPeer{
 			PodSelector:       &metav1.LabelSelector{MatchLabels: map[string]string{"app.kubernetes.io/name": provisionerName}},
