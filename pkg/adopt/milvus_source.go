@@ -71,6 +71,10 @@ type ServiceRecord struct {
 	Labels      map[string]string  `json:"labels,omitempty"`
 	Annotations map[string]string  `json:"annotations,omitempty"`
 	Ports       []core.ServicePort `json:"ports"`
+	// What a LoadBalancer or NodePort Service has on top; a rollback puts it back.
+	LoadBalancerIP           string                            `json:"loadBalancerIP,omitempty"`
+	LoadBalancerSourceRanges []string                          `json:"loadBalancerSourceRanges,omitempty"`
+	ExternalTrafficPolicy    core.ServiceExternalTrafficPolicy `json:"externalTrafficPolicy,omitempty"`
 }
 
 // Phases of an adoption, recorded in the state ConfigMap.
@@ -93,7 +97,10 @@ type State struct {
 	// RemovedServices are chart Services deleted because KubeDB needs their
 	// names for headless Services; a rollback recreates them.
 	RemovedServices []ServiceRecord `json:"removedServices,omitempty"`
-	Done            []string        `json:"done,omitempty"`
+	// RemovedHPAs are autoscalers of chart workloads, deleted so they do not
+	// start the chart's pods again; a rollback recreates them.
+	RemovedHPAs []HPARecord `json:"removedHPAs,omitempty"`
+	Done        []string    `json:"done,omitempty"`
 }
 
 func (s *State) unitsOf(role string) []Unit {
@@ -168,6 +175,11 @@ func refFromStatefulSet(s apps.StatefulSet) workloadRef {
 	return r
 }
 
+const (
+	defaultRoleLabel = "component"
+	labelComponent   = "app.kubernetes.io/component"
+)
+
 // sourceOptions select the running cluster.
 type sourceOptions struct {
 	Release   string
@@ -209,6 +221,11 @@ func assignUnits(refs []workloadRef, o sourceOptions) ([]Unit, map[string]core.P
 			role = r.Template.Labels[o.RoleLabel]
 			if role == "" {
 				role = r.Labels[o.RoleLabel]
+			}
+			// Charts built on the recommended labels name the role in
+			// app.kubernetes.io/component instead of the upstream chart's "component".
+			if role == "" && o.RoleLabel == defaultRoleLabel {
+				role = r.Template.Labels[labelComponent]
 			}
 		}
 		switch {

@@ -20,6 +20,7 @@ import (
 	"strings"
 
 	core "k8s.io/api/core/v1"
+	netv1 "k8s.io/api/networking/v1"
 	kerr "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
@@ -37,6 +38,7 @@ type planOptions struct {
 	TLSIssuer                string
 	TLSCASecret              string
 	TLSClientSecret          string
+	TLSServerCAFile          string
 	ObjectStorageCASecret    string
 	ObjectStorageCAConfigMap string
 	ObjectStorageAddress     string
@@ -61,6 +63,9 @@ type adoptPlan struct {
 	// GoverningServices are the chart's Services on names KubeDB needs headless;
 	// run deletes them before it creates the Milvus.
 	GoverningServices []core.Service
+	// NetworkPolicies give KubeDB's pods the access existing policies give the
+	// chart's pods; run creates them before any pod starts.
+	NetworkPolicies []*netv1.NetworkPolicy
 }
 
 // governingRoles have a headless governing Service named <name>-<role>.
@@ -141,15 +146,41 @@ func buildPlan(ctx context.Context, c *cluster, o planOptions) (*adoptPlan, erro
 	} else {
 		fs.infof("etcd %s, root path %q (kept)", strings.Join(etcd.Endpoints, ","), etcd.RootPath)
 	}
+	var qualified []string
+	isService := func(n string) bool {
+		_, err := c.kube.CoreV1().Services(c.ns).Get(ctx, n, metav1.GetOptions{})
+		return err == nil
+	}
+	for _, ep := range etcd.Endpoints {
+		q := qualifyEndpoint(ep, c.ns, isService)
+		qualified = append(qualified, q)
+		if q != ep {
+			fs.infof("etcd endpoint %s resolves only inside namespace %s; the Milvus gets %s so the KubeDB operator can reach it too (with etcd TLS, the server certificate must cover that name)", ep, c.ns, q)
+		}
+	}
+	var etcdAuth *core.Secret
+	if etcd.AuthEnabled && o.EtcdAuthSecret == "" {
+		if etcdAuth, err = c.etcdAuthFromEnv(ctx, src, c.ns, name, o.Release); err != nil {
+			fs.errorf("etcd credentials: %v", err)
+		} else if etcdAuth != nil {
+			o.EtcdAuthSecret = etcdAuth.Name
+			fs.infof("etcd root user taken from the proxy's environment (%s, %s); run creates Secret %s", envEtcdUser[0], envEtcdPassword[0], etcdAuth.Name)
+		}
+	}
 	if etcd.AuthEnabled {
 		if o.EtcdAuthSecret == "" {
 			fs.errorf("the etcd uses authentication; give its root user in a basic-auth Secret with --etcd-auth-secret")
-		} else if err := c.basicAuthSecretExists(ctx, o.EtcdAuthSecret); err != nil {
+		} else if err := c.basicAuthSecretExists(ctx, o.EtcdAuthSecret); err != nil && etcdAuth == nil {
 			fs.errorf("--etcd-auth-secret: %v", err)
 		}
 	}
 
 	// Object storage.
+	if lookupString(cfg, "minio.accessKeyID") == "" {
+		if err := c.objectStorageKeysFromEnv(ctx, src, cfg, fs); err != nil {
+			fs.errorf("object storage credentials: %v", err)
+		}
+	}
 	osData := objectStorageData(cfg)
 	if osData["bucketName"] == "" || osData["address"] == "" {
 		fs.errorf("the config does not set minio.address and minio.bucketName")
@@ -178,7 +209,7 @@ func buildPlan(ctx context.Context, c *cluster, o planOptions) (*adoptPlan, erro
 	// Credentials.
 	in := renderInput{
 		Namespace: c.ns, Name: name, Version: version, Release: o.Release, Source: src,
-		EtcdAuthSecret: o.EtcdAuthSecret, RestrictedSCC: o.RestrictedSCC,
+		EtcdAuthSecret: o.EtcdAuthSecret, RestrictedSCC: o.RestrictedSCC, EtcdEndpoints: qualified,
 	}
 	if err := c.planTLS(ctx, o, src, &in, fs); err != nil {
 		return nil, err
@@ -188,6 +219,12 @@ func buildPlan(ctx context.Context, c *cluster, o planOptions) (*adoptPlan, erro
 	}
 	c.planNetworks(ctx, src, fs)
 	c.planEnv(ctx, src, fs)
+	if p.NetworkPolicies, err = c.planNetworkPolicies(ctx, src, name, o.Release, fs); err != nil {
+		return nil, err
+	}
+	if err := c.planHPAs(ctx, src, fs); err != nil {
+		return nil, err
+	}
 	if !lookupBool(cfg, "common.security.authorizationEnabled") {
 		in.DisableAuth = true
 		fs.infof("authentication is off; the Milvus gets spec.disableSecurity: true")
@@ -223,6 +260,9 @@ func buildPlan(ctx context.Context, c *cluster, o planOptions) (*adoptPlan, erro
 	p.State = newState(in)
 	if p.Objects, err = render(in, p.State); err != nil {
 		return nil, err
+	}
+	if etcdAuth != nil {
+		p.Objects.Secrets = append(p.Objects.Secrets, etcdAuth)
 	}
 	return p, nil
 }
@@ -369,5 +409,16 @@ func (p *adoptPlan) yamlDocs(redact bool) (map[string]string, error) {
 		return nil, err
 	}
 	out["02-milvus.yaml"] = string(b)
+	if len(p.NetworkPolicies) > 0 {
+		var nps []string
+		for _, np := range p.NetworkPolicies {
+			b, err := yaml.Marshal(np)
+			if err != nil {
+				return nil, err
+			}
+			nps = append(nps, string(b))
+		}
+		out["00-networkpolicies.yaml"] = strings.Join(nps, "---\n")
+	}
 	return out, nil
 }

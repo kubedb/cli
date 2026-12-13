@@ -75,6 +75,7 @@ type adoptionTLSFile struct {
 	Issuer       string `json:"issuer,omitempty"`
 	CASecret     string `json:"caSecret,omitempty"`
 	ClientSecret string `json:"clientSecret,omitempty"`
+	ServerCAFile string `json:"serverCAFile,omitempty"`
 }
 
 type adoptionObjectStorage struct {
@@ -189,6 +190,7 @@ func (af *adoptionFile) flagValues() []flagValue {
 	str("tls-issuer", af.TLS.Issuer)
 	str("tls-ca-secret", af.TLS.CASecret)
 	str("tls-client-secret", af.TLS.ClientSecret)
+	str("tls-server-ca-file", af.TLS.ServerCAFile)
 	str("object-storage-ca-secret", af.ObjectStorage.CASecret)
 	str("object-storage-ca-configmap", af.ObjectStorage.CAConfigMap)
 	str("object-storage-address", af.ObjectStorage.Address)
@@ -286,7 +288,7 @@ func adoptionFileFor(p *adoptPlan, o planOptions, ns string) ([]byte, error) {
 			RootPasswordFile: o.RootPasswordFile,
 			EtcdAuthSecret:   o.EtcdAuthSecret,
 		},
-		TLS: adoptionTLSFile{Issuer: o.TLSIssuer, CASecret: o.TLSCASecret, ClientSecret: o.TLSClientSecret},
+		TLS: adoptionTLSFile{Issuer: o.TLSIssuer, CASecret: o.TLSCASecret, ClientSecret: o.TLSClientSecret, ServerCAFile: o.TLSServerCAFile},
 		ObjectStorage: adoptionObjectStorage{
 			CASecret: o.ObjectStorageCASecret, CAConfigMap: o.ObjectStorageCAConfigMap,
 			Address: o.ObjectStorageAddress, Port: o.ObjectStoragePort,

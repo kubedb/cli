@@ -94,6 +94,8 @@ func (c *cluster) checkObjectStorageTLS(ctx context.Context, p *adoptPlan, name,
 		}
 	}
 	pod := objectStorageCheckPod(c.ns, name, release, p.Source.Image, pull, p.ObjStore, host, port)
+	// Same ServiceAccount (and so the same SCC) as the Milvus pods.
+	pod.Spec.ServiceAccountName = serviceAccountOf(p.Source.Templates[p.Source.firstUnit(roleProxy).key()])
 	pods := c.kube.CoreV1().Pods(c.ns)
 	remove := func() {
 		_ = pods.Delete(context.WithoutCancel(ctx), pod.Name, metav1.DeleteOptions{})

@@ -21,6 +21,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"os"
 	"path"
 	"strings"
 	"time"
@@ -236,6 +237,11 @@ func (c *cluster) readTLS(ctx context.Context, t core.PodTemplateSpec, cfg map[s
 	var srcs [3]fileSource
 	for i, p := range []string{certPath, keyPath, caPath} {
 		file := lookupString(cfg, p)
+		if file == "" && i == 2 && caPath == "tls.caPemPath" {
+			// Server-only client TLS (tlsMode 1) needs no CA in Milvus; findServerCA
+			// looks for the one clients trust.
+			break
+		}
 		if file == "" {
 			return nil, fmt.Errorf("the config does not set %s", p)
 		}
@@ -384,6 +390,12 @@ func (c *cluster) planTLS(ctx context.Context, o planOptions, src *Source, in *r
 		if external, err = c.readTLS(ctx, proxy, cfg, "tls.serverPemPath", "tls.serverKeyPath", "tls.caPemPath"); err != nil {
 			fs.errorf("client TLS: %v", err)
 			return nil
+		}
+		if len(external.CA) == 0 {
+			if err := c.findServerCA(ctx, o, external, fs); err != nil {
+				fs.errorf("client TLS: %v", err)
+				return nil
+			}
 		}
 		out.Server = external
 	}
@@ -675,4 +687,63 @@ func tlsSpec(t *adoptionTLS, serverSecret string) map[string]any {
 		}
 	}
 	return spec
+}
+
+// findServerCA finds the CA of a server certificate when the config names none
+// (server-only TLS): --tls-server-ca-file, else ca.crt of the certificate's
+// Secret (cert-manager writes it), else the last certificate of the chain when
+// it is a self-signed root. KubeDB needs the CA to reach the proxies.
+func (c *cluster) findServerCA(ctx context.Context, o planOptions, m *tlsMaterial, fs *findings) error {
+	switch {
+	case o.TLSServerCAFile != "":
+		ca, err := os.ReadFile(o.TLSServerCAFile)
+		if err != nil {
+			return err
+		}
+		m.CA = ca
+		fs.infof("client TLS: the config names no CA (server-only TLS); using --tls-server-ca-file %s", o.TLSServerCAFile)
+	case m.Source != "":
+		s, err := c.kube.CoreV1().Secrets(c.ns).Get(ctx, m.Source, metav1.GetOptions{})
+		if err != nil {
+			return err
+		}
+		if ca := s.Data[tlsCAKey]; len(ca) > 0 {
+			m.CA = ca
+			fs.infof("client TLS: the config names no CA (server-only TLS); using ca.crt of Secret %s", m.Source)
+		}
+	}
+	if len(m.CA) == 0 {
+		if root := chainRoot(m.Cert); root != nil {
+			m.CA = root
+			fs.infof("client TLS: the config names no CA (server-only TLS); using the root at the end of the certificate chain")
+		}
+	}
+	if len(m.CA) == 0 {
+		return errors.New("the config names no CA (server-only TLS) and none was found in the certificate's Secret or chain; give the CA clients trust with --tls-server-ca-file")
+	}
+	m.Secret = "" // copied to a Secret with tls.crt, tls.key and ca.crt
+	return nil
+}
+
+// chainRoot returns the last certificate of a PEM chain when it signed itself.
+func chainRoot(chain []byte) []byte {
+	var last *pem.Block
+	for rest := chain; ; {
+		var b *pem.Block
+		b, rest = pem.Decode(rest)
+		if b == nil {
+			break
+		}
+		if b.Type == "CERTIFICATE" {
+			last = b
+		}
+	}
+	if last == nil {
+		return nil
+	}
+	cert, err := x509.ParseCertificate(last.Bytes)
+	if err != nil || cert.CheckSignatureFrom(cert) != nil || !cert.IsCA {
+		return nil
+	}
+	return pem.EncodeToMemory(last)
 }

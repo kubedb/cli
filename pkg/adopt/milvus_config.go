@@ -15,6 +15,7 @@ package adopt
 
 import (
 	"fmt"
+	"net"
 	"sort"
 	"strings"
 
@@ -278,4 +279,32 @@ func contains(list []string, s string) bool {
 		}
 	}
 	return false
+}
+
+// qualifyEndpoint turns an etcd endpoint that only resolves inside the Milvus
+// namespace (a Service, or a pod of a headless Service: "svc" or "pod.svc")
+// into "<host>.<namespace>.svc", which the KubeDB operator, in its own
+// namespace, can resolve too. isService tells whether a Service of that name
+// exists in the namespace; other names are kept as they are.
+func qualifyEndpoint(ep, ns string, isService func(string) bool) string {
+	scheme, rest, ok := strings.Cut(ep, "://")
+	if !ok {
+		scheme, rest = "", ep
+	}
+	host, port, hasPort := strings.Cut(rest, ":")
+	labels := strings.Split(host, ".")
+	if len(labels) > 2 || net.ParseIP(host) != nil {
+		return ep
+	}
+	if !isService(labels[len(labels)-1]) {
+		return ep
+	}
+	host += "." + ns + ".svc"
+	if hasPort {
+		host += ":" + port
+	}
+	if scheme != "" {
+		return scheme + "://" + host
+	}
+	return host
 }

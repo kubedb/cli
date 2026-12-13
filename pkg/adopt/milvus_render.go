@@ -91,10 +91,12 @@ type renderInput struct {
 	RootPassword   string
 	DisableAuth    bool
 	EtcdAuthSecret string
-	EtcdTLS        *tlsMaterial
-	TLS            *adoptionTLS
-	RestrictedSCC  bool
-	ObjStore       *objectStorageTLS // nil: the object storage is reached as it is today
+	// EtcdEndpoints replace the config's when set (qualified with the namespace).
+	EtcdEndpoints []string
+	EtcdTLS       *tlsMaterial
+	TLS           *adoptionTLS
+	RestrictedSCC bool
+	ObjStore      *objectStorageTLS // nil: the object storage is reached as it is today
 }
 
 func newState(in renderInput) *State {
@@ -166,7 +168,7 @@ func render(in renderInput, st *State) (*adoptObjects, error) {
 	etcd := etcdFromConfig(cfg)
 	meta := map[string]any{
 		"externallyManaged": true,
-		"endpoints":         toAnySlice(etcd.Endpoints),
+		"endpoints":         toAnySlice(etcdEndpoints(in, etcd.Endpoints)),
 		"rootPath":          etcd.RootPath,
 	}
 	if in.EtcdAuthSecret != "" {
@@ -191,10 +193,20 @@ func render(in renderInput, st *State) (*adoptObjects, error) {
 	if in.ObjStore != nil {
 		spec["objectStorage"].(map[string]any)["tls"] = in.ObjStore.specTLS()
 	}
+	if svc := in.Source.Service; svc != nil && svc.Name == in.Name {
+		if t := primaryServiceTemplate(*svc); t != nil {
+			spec["serviceTemplates"] = []any{t}
+		}
+	}
 	if in.DisableAuth {
 		spec["disableSecurity"] = true
 	} else {
 		spec["authSecret"] = map[string]any{"name": authName}
+	}
+	if sa := chartServiceAccount(in.Source); sa != "" {
+		// The pods keep the ServiceAccount they run as today, and with it the SCC
+		// (for example anyuid) and other access granted to it.
+		spec["podTemplate"] = map[string]any{"spec": map[string]any{"serviceAccountName": sa}}
 	}
 	if in.RestrictedSCC {
 		spec["restrictedSCC"] = true
@@ -335,6 +347,7 @@ func nodeSpec(t core.PodTemplateSpec, network map[string]any) map[string]any {
 		}
 		podSpec["nodeSelector"] = ns
 	}
+	podSpec["serviceAccountName"] = serviceAccountOf(t)
 	if len(t.Spec.Tolerations) > 0 {
 		tols := make([]any, 0, len(t.Spec.Tolerations))
 		for _, tol := range t.Spec.Tolerations {
@@ -349,6 +362,31 @@ func nodeSpec(t core.PodTemplateSpec, network map[string]any) map[string]any {
 		node["podTemplate"] = map[string]any{"spec": podSpec}
 	}
 	return node
+}
+
+// serviceAccountOf is the ServiceAccount a chart pod runs as.
+func serviceAccountOf(t core.PodTemplateSpec) string {
+	if t.Spec.ServiceAccountName != "" {
+		return t.Spec.ServiceAccountName
+	}
+	if t.Spec.DeprecatedServiceAccount != "" {
+		return t.Spec.DeprecatedServiceAccount
+	}
+	return "default"
+}
+
+// chartServiceAccount is the ServiceAccount of the chart's pods when they all
+// share one, else "" (each role then keeps its own through its podTemplate).
+func chartServiceAccount(src *Source) string {
+	sa := ""
+	for _, u := range src.Units {
+		s := serviceAccountOf(src.Templates[u.key()])
+		if sa != "" && s != sa {
+			return ""
+		}
+		sa = s
+	}
+	return sa
 }
 
 func sortedResourceNames(l core.ResourceList) []core.ResourceName {
@@ -414,4 +452,63 @@ func pickVersion(image string, versions []unstructured.Unstructured) (string, er
 		}
 	}
 	return names[0], nil
+}
+
+func etcdEndpoints(in renderInput, fromConfig []string) []string {
+	if len(in.EtcdEndpoints) > 0 {
+		return in.EtcdEndpoints
+	}
+	return fromConfig
+}
+
+// kubedbProxyPorts are the names KubeDB gives the client Service's ports.
+var kubedbProxyPorts = map[int32]string{19530: "proxy", 9091: "metrics", 8080: "http"}
+
+// primaryServiceTemplate keeps what the chart's client Service has beyond a
+// plain ClusterIP Service: its type (LoadBalancer or NodePort), load balancer
+// IP and source ranges, traffic policy, node ports and annotations. Without it
+// the operator turns the taken-over Service into a ClusterIP Service, and
+// clients outside the cluster lose their address.
+func primaryServiceTemplate(svc core.Service) map[string]any {
+	ann := map[string]any{}
+	for k, v := range svc.Annotations {
+		if k != "kubectl.kubernetes.io/last-applied-configuration" {
+			ann[k] = v
+		}
+	}
+	spec := map[string]any{}
+	if svc.Spec.Type != "" && svc.Spec.Type != core.ServiceTypeClusterIP {
+		spec["type"] = string(svc.Spec.Type)
+	}
+	if svc.Spec.LoadBalancerIP != "" {
+		spec["loadBalancerIP"] = svc.Spec.LoadBalancerIP
+	}
+	if len(svc.Spec.LoadBalancerSourceRanges) > 0 {
+		spec["loadBalancerSourceRanges"] = toAnySlice(svc.Spec.LoadBalancerSourceRanges)
+	}
+	if len(svc.Spec.ExternalIPs) > 0 {
+		spec["externalIPs"] = toAnySlice(svc.Spec.ExternalIPs)
+	}
+	if svc.Spec.ExternalTrafficPolicy != "" {
+		spec["externalTrafficPolicy"] = string(svc.Spec.ExternalTrafficPolicy)
+	}
+	var ports []any
+	for _, p := range svc.Spec.Ports {
+		name, ok := kubedbProxyPorts[p.Port]
+		if !ok || p.NodePort == 0 {
+			continue
+		}
+		ports = append(ports, map[string]any{"name": name, "port": int64(p.Port), "nodePort": int64(p.NodePort)})
+	}
+	if len(ports) > 0 {
+		spec["ports"] = ports
+	}
+	if len(spec) == 0 && len(ann) == 0 {
+		return nil
+	}
+	t := map[string]any{"alias": "primary", "spec": spec}
+	if len(ann) > 0 {
+		t["metadata"] = map[string]any{"annotations": ann}
+	}
+	return t
 }

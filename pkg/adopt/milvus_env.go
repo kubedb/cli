@@ -25,8 +25,10 @@ import (
 )
 
 // operatorEnv are the variables the KubeDB operator sets on the Milvus container
-// itself. A copy from the chart would override its value.
+// itself, or that point Milvus away from the config the operator mounts. A copy
+// from the chart would override its value.
 var operatorEnv = map[string]bool{
+	"MILVUS_CONFIG_FILE":     true,
 	"MINIO_PORT":             true,
 	"MILVUS_USER":            true,
 	"MILVUS_PASSWORD":        true,

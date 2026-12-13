@@ -63,7 +63,7 @@ func NewCmdMilvus(f cmdutil.Factory) *cobra.Command {
 
 func addSourceFlags(cmd *cobra.Command, o *sourceOptions) {
 	cmd.Flags().StringVar(&o.Selector, "selector", "", "Label selector of the cluster's workloads (default app.kubernetes.io/instance=RELEASE)")
-	cmd.Flags().StringVar(&o.RoleLabel, "role-label", "component", "Pod label that names a workload's Milvus role")
+	cmd.Flags().StringVar(&o.RoleLabel, "role-label", defaultRoleLabel, "Pod label that names a workload's Milvus role (with the default, "+labelComponent+" is used when it is missing)")
 	cmd.Flags().StringArrayVar(&o.Workloads, "workload", nil, "Map a workload to a role, as role[/group]=Kind/name (repeat for each workload; replaces --selector)")
 }
 
@@ -76,6 +76,7 @@ func addPlanFlags(cmd *cobra.Command, o *planOptions) {
 	cmd.Flags().StringVar(&o.EtcdAuthSecret, "etcd-auth-secret", "", "Basic-auth Secret for an etcd that uses authentication")
 	cmd.Flags().StringVar(&o.TLSIssuer, "tls-issuer", "", "cert-manager issuer on the CA clients trust, as name, Issuer/name or ClusterIssuer/name; KubeDB then issues and renews the certificates (found by itself if the running certificate came from cert-manager)")
 	cmd.Flags().StringVar(&o.TLSCASecret, "tls-ca-secret", "", "Secret (tls.crt, tls.key) with the CA clients trust; an Issuer is created from it and KubeDB issues and renews the certificates")
+	cmd.Flags().StringVar(&o.TLSServerCAFile, "tls-server-ca-file", "", "PEM file with the CA clients trust, for server-only TLS when the config names no tls.caPemPath and the certificate's Secret has no ca.crt")
 	cmd.Flags().StringVar(&o.TLSClientSecret, "tls-client-secret", "", "Existing Secret (tls.crt, tls.key, ca.crt) with the client certificate KubeDB presents when client mTLS is on")
 	cmd.Flags().StringVar(&o.ObjectStorageCASecret, "object-storage-ca-secret", "", "Secret NAME[/KEY] (default key ca.crt) with the CA that signed the object storage certificate; the Milvus then reaches the object storage over TLS (spec.objectStorage.tls)")
 	cmd.Flags().StringVar(&o.ObjectStorageCAConfigMap, "object-storage-ca-configmap", "", "ConfigMap NAME[/KEY] (default key ca.crt) with that CA, instead of a Secret")
@@ -181,7 +182,7 @@ func printHandoverPlan(out io.Writer, st *State, method string) {
 			if st.isDone(u) {
 				continue
 			}
-			how := "start KubeDB's, wait Ready, then stop the chart's"
+			how := "one pod at a time: start one of KubeDB's, wait Ready, stop one of the chart's"
 			if method == methodStopStart {
 				how = "stop the chart's, then start KubeDB's"
 			} else if u.Role == roleQueryNode && u.Replicas > 1 {
@@ -218,10 +219,9 @@ func newCmdMilvusRun(f cmdutil.Factory) *cobra.Command {
 
 			Then it hands the roles over one at a time:
 
-			* --method overlap (default): start KubeDB's pods of a role, wait until they
-			  are Ready, then stop the chart's. QueryNodes move one at a time. No role
-			  stops serving while it moves; it needs room for one extra set of pods of
-			  a role (one extra QueryNode).
+			* --method overlap (default): start one KubeDB pod of a role, wait until it
+			  is Ready, then stop one of the chart's; repeat. No role stops serving
+			  while it moves; it needs room for one extra pod at a time.
 			* --method stop-start: stop the chart's pods of a role, then start KubeDB's.
 			  Each role is briefly unavailable; no extra capacity is needed.
 
@@ -306,6 +306,9 @@ func runAdoption(ctx context.Context, c *cluster, o runOptions) error {
 		if err := c.createObjects(ctx, p); err != nil {
 			return err
 		}
+		if err := c.createNetworkPolicies(ctx, p.NetworkPolicies); err != nil {
+			return err
+		}
 		if err := c.removeGoverningServices(ctx, st, p.GoverningServices); err != nil {
 			return err
 		}
@@ -337,6 +340,9 @@ func runAdoption(ctx context.Context, c *cluster, o runOptions) error {
 
 	st.Phase, st.Method = phaseHandingOver, o.Method
 	if err := c.saveState(ctx, st); err != nil {
+		return err
+	}
+	if err := c.removeHPAs(ctx, st); err != nil {
 		return err
 	}
 	start := time.Now()
@@ -517,6 +523,12 @@ func runRollback(ctx context.Context, c *cluster, o rollbackOptions) error {
 			_ = c.saveState(ctx, st)
 		}
 		return fmt.Errorf("%w\nThe rollback stopped; run the same command to continue", err)
+	}
+	if err := c.restoreHPAs(ctx, st); err != nil {
+		if cm != nil {
+			_ = c.saveState(ctx, st)
+		}
+		return err
 	}
 	if o.Cleanup {
 		if err := c.cleanupKubeDBObjects(ctx, st); err != nil {

@@ -29,6 +29,7 @@ func TestCarriedEnv(t *testing.T) {
 	tpl := envTemplate([]core.EnvVar{
 		{Name: "TZ", Value: "UTC"},
 		{Name: "MILVUS_USER", Value: "x"},
+		{Name: "MILVUS_CONFIG_FILE", Value: "/milvus/configs/milvus.yaml"},
 		{Name: "MILVUS_CONF_PROXY_IP", Value: "1.2.3.4"},
 		{Name: "TOKEN", ValueFrom: &core.EnvVarSource{SecretKeyRef: &core.SecretKeySelector{LocalObjectReference: core.LocalObjectReference{Name: "s"}, Key: "k"}}},
 	}, []core.EnvFromSource{{ConfigMapRef: &core.ConfigMapEnvSource{LocalObjectReference: core.LocalObjectReference{Name: "cm"}}}})
@@ -37,12 +38,12 @@ func TestCarriedEnv(t *testing.T) {
 	if len(env) != 3 || env[0].Name != "TZ" || env[1].Name != "MILVUS_CONF_PROXY_IP" || env[2].Name != "TOKEN" || len(from) != 1 {
 		t.Fatalf("no SR-IOV: %v %v", env, from)
 	}
-	if len(skipped) != 1 || skipped[0] != "MILVUS_USER" {
+	if len(skipped) != 2 || skipped[0] != "MILVUS_USER" || skipped[1] != "MILVUS_CONFIG_FILE" {
 		t.Fatalf("skipped %v", skipped)
 	}
 	// With an SR-IOV network the init container writes MILVUS_CONF_*_IP.
 	env, _, skipped = carriedEnv(tpl, true)
-	if len(env) != 2 || len(skipped) != 2 || skipped[1] != "MILVUS_CONF_PROXY_IP" {
+	if len(env) != 2 || len(skipped) != 3 || skipped[2] != "MILVUS_CONF_PROXY_IP" {
 		t.Fatalf("SR-IOV: %v %v", env, skipped)
 	}
 	if e, f, s := carriedEnv(core.PodTemplateSpec{}, false); e != nil || f != nil || s != nil {
@@ -65,9 +66,10 @@ func TestNodeSpecEnv(t *testing.T) {
 	if _, ok := main["envFrom"]; ok {
 		t.Fatal("no envFrom expected")
 	}
-	// No env, no resources: no container entry.
-	if n := nodeSpec(envTemplate(nil, nil), nil); n["podTemplate"] != nil {
-		t.Fatalf("%v", n)
+	// No env, no resources: no container entry, only the ServiceAccount the pod runs as.
+	spec := nodeSpec(envTemplate(nil, nil), nil)["podTemplate"].(map[string]any)["spec"].(map[string]any)
+	if _, ok := spec["containers"]; ok || spec["serviceAccountName"] != "default" {
+		t.Fatalf("%v", spec)
 	}
 }
 
@@ -90,7 +92,8 @@ func TestEnvFindings(t *testing.T) {
 	u := Unit{Kind: "Deployment", Name: "qn", Role: roleQueryNode}
 	src := &Source{Units: []Unit{u}, Templates: map[string]core.PodTemplateSpec{}, Networks: map[string]map[string]any{}}
 	src.Templates[u.key()] = envTemplate([]core.EnvVar{
-		{Name: "TZ", Value: "UTC"}, {Name: "MILVUS_PASSWORD", Value: "x"},
+		{Name: "TZ", Value: "UTC"},
+		{Name: "MILVUS_PASSWORD", Value: "x"},
 		secretRef("s", "k"), secretRef("s", "missing"), secretRef("gone", "k"), optional,
 	}, []core.EnvFromSource{{ConfigMapRef: &core.ConfigMapEnvSource{LocalObjectReference: core.LocalObjectReference{Name: "nocm"}}}})
 	fs := &findings{}

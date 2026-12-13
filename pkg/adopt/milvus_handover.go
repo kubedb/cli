@@ -32,8 +32,8 @@ import (
 // Handover methods.
 const (
 	// methodOverlap starts the KubeDB pods of a role before it stops the chart's,
-	// so the role never stops serving. It needs room for one extra set of pods
-	// (one extra QueryNode at a time).
+	// so the role never stops serving. Pods move one at a time, so it needs room
+	// for one extra pod of the role being moved.
 	methodOverlap = "overlap"
 	// methodStopStart stops the chart's pods of a role before it starts KubeDB's.
 	// Each role is briefly unavailable; no extra capacity is needed.
@@ -60,6 +60,15 @@ type timing struct {
 	QueryNodeDelay time.Duration // after each new QueryNode, before an old one stops
 }
 
+// delayFor is how long a new pod of the role serves before an old one stops:
+// a QueryNode needs time to load its segments, the other roles serve once Ready.
+func (t timing) delayFor(role string) time.Duration {
+	if role == roleQueryNode {
+		return t.QueryNodeDelay
+	}
+	return 0
+}
+
 // step is one replica change on the way from one side to the other: grow
 // `to` to toN, then shrink `from` to fromN.
 type step struct {
@@ -67,10 +76,11 @@ type step struct {
 }
 
 // swapSteps returns the steps that move n replicas from one side to the
-// other. QueryNodes go one at a time, so the cluster never holds more than one
-// extra QueryNode and every old one stops only after a new one serves.
-func swapSteps(n int32, oneByOne bool) []step {
-	if !oneByOne || n <= 1 {
+// other. Pods go one at a time, so the cluster never holds more than one extra
+// pod of a role (one extra GPU, SR-IOV device and network IP) and every old pod
+// stops only after a new one serves.
+func swapSteps(n int32) []step {
+	if n <= 1 {
 		return []step{{toN: n, fromN: 0}}
 	}
 	var out []step
@@ -84,8 +94,8 @@ func swapSteps(n int32, oneByOne bool) []step {
 // step grows the target first, waits for it to be Ready, then shrinks the
 // source. It is safe to repeat: the target never shrinks and the source never
 // grows.
-func (c *cluster) overlapSwap(ctx context.Context, from, to side, n int32, oneByOne bool, t timing, beforeShrink func() error) error {
-	steps := swapSteps(n, oneByOne)
+func (c *cluster) overlapSwap(ctx context.Context, from, to side, n int32, delay time.Duration, t timing, beforeShrink func() error) error {
+	steps := swapSteps(n)
 	for i, s := range steps {
 		cur, err := to.desired(ctx)
 		if err != nil {
@@ -100,9 +110,9 @@ func (c *cluster) overlapSwap(ctx context.Context, from, to side, n int32, oneBy
 		if err := c.waitReady(ctx, to, s.toN, t.Timeout); err != nil {
 			return err
 		}
-		if oneByOne && t.QueryNodeDelay > 0 && cur < s.toN {
-			c.logf("  %s serves %d; waiting %s before stopping one of %s", to, s.toN, t.QueryNodeDelay, from)
-			sleep(ctx, t.QueryNodeDelay)
+		if delay > 0 && cur < s.toN {
+			c.logf("  %s serves %d; waiting %s before stopping one of %s", to, s.toN, delay, from)
+			sleep(ctx, delay)
 		}
 		if i == len(steps)-1 && beforeShrink != nil {
 			if err := beforeShrink(); err != nil {
@@ -165,7 +175,7 @@ func (c *cluster) handOver(ctx context.Context, st *State, method string, t timi
 			if method == methodStopStart {
 				err = c.stopStartSwap(ctx, from, to, u.Replicas, t)
 			} else {
-				err = c.overlapSwap(ctx, from, to, u.Replicas, u.Role == roleQueryNode, t, nil)
+				err = c.overlapSwap(ctx, from, to, u.Replicas, t.delayFor(u.Role), t, nil)
 			}
 			if err != nil {
 				return fmt.Errorf("%s: %w", u.key(), err)
@@ -237,7 +247,7 @@ func (c *cluster) rollBack(ctx context.Context, st *State, t timing) error {
 				sleep(ctx, t.Settle)
 				continue
 			}
-			if err := c.overlapSwap(ctx, from, to, u.Replicas, u.Role == roleQueryNode, t, restore); err != nil {
+			if err := c.overlapSwap(ctx, from, to, u.Replicas, t.delayFor(u.Role), t, restore); err != nil {
 				return fmt.Errorf("%s: %w", u.key(), err)
 			}
 			st.unmarkDone(u)
@@ -286,8 +296,24 @@ func (c *cluster) restoreClientService(ctx context.Context, st *State) error {
 	if rec.Labels != nil {
 		svc.Labels = rec.Labels
 	}
+	if rec.Annotations != nil {
+		svc.Annotations = rec.Annotations
+	}
+	if rec.Type != "" {
+		svc.Spec.Type = rec.Type
+	}
 	if len(rec.Ports) > 0 {
 		svc.Spec.Ports = rec.Ports
+	}
+	if svc.Spec.Type == core.ServiceTypeClusterIP || svc.Spec.Type == "" {
+		svc.Spec.Ports = withoutNodePorts(svc.Spec.Ports)
+		svc.Spec.ExternalTrafficPolicy = ""
+	} else {
+		svc.Spec.LoadBalancerIP = rec.LoadBalancerIP
+		svc.Spec.LoadBalancerSourceRanges = rec.LoadBalancerSourceRanges
+		if rec.ExternalTrafficPolicy != "" {
+			svc.Spec.ExternalTrafficPolicy = rec.ExternalTrafficPolicy
+		}
 	}
 	if _, err := c.kube.CoreV1().Services(c.ns).Update(ctx, svc, metav1.UpdateOptions{}); err != nil {
 		return fmt.Errorf("failed to point Service %s back at the chart proxies: %w", rec.Name, err)
@@ -388,6 +414,8 @@ func recordService(svc core.Service) ServiceRecord {
 	return ServiceRecord{
 		Name: svc.Name, Selector: svc.Spec.Selector, Labels: svc.Labels,
 		Annotations: svc.Annotations, Ports: svc.Spec.Ports, Type: svc.Spec.Type,
+		LoadBalancerIP: svc.Spec.LoadBalancerIP, LoadBalancerSourceRanges: svc.Spec.LoadBalancerSourceRanges,
+		ExternalTrafficPolicy: svc.Spec.ExternalTrafficPolicy,
 	}
 }
 
@@ -531,6 +559,9 @@ func (c *cluster) cleanupKubeDBObjects(ctx context.Context, st *State) error {
 			return err
 		}
 		c.logf("deleted Issuer %s (created by the adoption)", is.GetName())
+	}
+	if err := c.deleteNetworkPolicies(ctx, st.Release); err != nil {
+		return err
 	}
 	for _, rec := range st.RemovedServices {
 		svc := &core.Service{

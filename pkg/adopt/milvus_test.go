@@ -435,10 +435,10 @@ func TestRenderNodeGroups(t *testing.T) {
 }
 
 func TestSwapSteps(t *testing.T) {
-	if got := swapSteps(3, false); !reflect.DeepEqual(got, []step{{3, 0}}) {
-		t.Fatalf("whole role: %v", got)
+	if got := swapSteps(1); !reflect.DeepEqual(got, []step{{1, 0}}) {
+		t.Fatalf("one replica: %v", got)
 	}
-	if got := swapSteps(3, true); !reflect.DeepEqual(got, []step{{1, 2}, {2, 1}, {3, 0}}) {
+	if got := swapSteps(3); !reflect.DeepEqual(got, []step{{1, 2}, {2, 1}, {3, 0}}) {
 		t.Fatalf("one by one: %v", got)
 	}
 }
@@ -513,7 +513,7 @@ func TestRestPort(t *testing.T) {
 const adoptionYAML = `
 apiVersion: cli.kubedb.com/v1alpha1
 kind: MilvusAdoption
-release: pura-milvus
+release: milvus-prod
 namespace: milvus-prod
 source:
   workloads:
@@ -543,13 +543,13 @@ func TestLoadAdoptionFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if af.Release != "pura-milvus" || af.Namespace != "milvus-prod" || af.Handover.QueryNodeDelay.Duration != 10*time.Minute {
+	if af.Release != "milvus-prod" || af.Namespace != "milvus-prod" || af.Handover.QueryNodeDelay.Duration != 10*time.Minute {
 		t.Fatalf("got %+v", af)
 	}
 	for name, content := range map[string]string{
 		"unknown key":      adoptionYAML + "querynodeDelay: 5m\n",
 		"wrong kind":       strings.Replace(adoptionYAML, "kind: MilvusAdoption", "kind: Milvus", 1),
-		"no release":       strings.Replace(adoptionYAML, "release: pura-milvus", "", 1),
+		"no release":       strings.Replace(adoptionYAML, "release: milvus-prod", "", 1),
 		"bad method":       strings.Replace(adoptionYAML, "method: stop-start", "method: fast", 1),
 		"bad role":         strings.Replace(adoptionYAML, "role: proxy", "role: rootcoord", 1),
 		"bad kind":         strings.Replace(adoptionYAML, "{role: proxy, kind: Deployment", "{role: proxy, kind: Pod", 1),
@@ -584,7 +584,7 @@ func TestAdoptionFileFillsUnsetFlagsOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if release != "pura-milvus" || fo.namespace() != "milvus-prod" {
+	if release != "milvus-prod" || fo.namespace() != "milvus-prod" {
 		t.Fatalf("release %q namespace %q", release, fo.namespace())
 	}
 	if o.AuthSecret != "cli-secret" {
@@ -634,7 +634,7 @@ func TestAdoptionFileForRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	o := planOptions{sourceOptions: sourceOptions{Release: "rel"}, AuthSecret: "milvus-root", RestrictedSCC: true}
+	o := planOptions{sourceOptions: sourceOptions{Release: "rel"}, AuthSecret: "milvus-root", RestrictedSCC: true, TLSServerCAFile: "ca.crt"}
 	raw, err := adoptionFileFor(&adoptPlan{State: st, Objects: objs}, o, "ns")
 	if err != nil {
 		t.Fatal(err)
@@ -644,7 +644,7 @@ func TestAdoptionFileForRoundTrip(t *testing.T) {
 		t.Fatalf("the file plan writes must load again: %v\n%s", err, raw)
 	}
 	if af.Release != "rel" || af.Namespace != "ns" || af.Name != "rel-milvus" || af.Version != "2.6.15-gpu" ||
-		af.Auth.AuthSecret != "milvus-root" || af.RestrictedSCC == nil || !*af.RestrictedSCC || len(af.Source.Workloads) != 6 {
+		af.Auth.AuthSecret != "milvus-root" || af.TLS.ServerCAFile != "ca.crt" || af.RestrictedSCC == nil || !*af.RestrictedSCC || len(af.Source.Workloads) != 6 {
 		t.Fatalf("got %+v", af)
 	}
 	var o2 runOptions
